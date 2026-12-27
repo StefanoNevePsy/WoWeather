@@ -41,6 +41,10 @@ class Notifier(private val context: Context) {
             ).apply { description = "Rain starting soon" },
         )
         manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_UPDATE, "App updates", NotificationManager.IMPORTANCE_LOW)
+                .apply { description = "New versions of Sereno" },
+        )
+        manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_SEVERE,
                 "Severe weather",
@@ -48,6 +52,9 @@ class Notifier(private val context: Context) {
             ).apply { description = "Storms, strong wind, ice and heat" },
         )
     }
+
+    /** Whether a notification would reach the user at all. */
+    fun allowed(): Boolean = permitted()
 
     private fun permitted(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -93,6 +100,13 @@ class Notifier(private val context: Context) {
         prefs.edit().putBoolean(key, true).apply()
     }
 
+    fun notifyUpdate(version: String, copy: Copy) {
+        val key = "update_$version"
+        if (prefs.getBoolean(key, false)) return
+        post(NOTIFICATION_UPDATE, CHANNEL_UPDATE, copy.updateAvailable(version), copy.t("Tocca per installarlo.", "Tap to install it."), false)
+        prefs.edit().putBoolean(key, true).apply()
+    }
+
     // permitted() is checked on the first line; the notify call is also wrapped
     // so that a permission revoked between the two cannot crash a background
     // worker. Lint does not follow the helper.
@@ -130,6 +144,8 @@ class Notifier(private val context: Context) {
     private companion object {
         const val CHANNEL_RAIN = "sereno_rain"
         const val CHANNEL_SEVERE = "sereno_severe"
+        const val CHANNEL_UPDATE = "sereno_updates"
+        const val NOTIFICATION_UPDATE = 1003
         const val NOTIFICATION_RAIN = 1001
         const val NOTIFICATION_SEVERE = 1002
     }

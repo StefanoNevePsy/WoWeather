@@ -7,7 +7,7 @@ import app.sereno.weather.data.net.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -71,87 +71,53 @@ class WeatherField(
  * interpolated, which means it extends hours into the future — something radar
  * fundamentally cannot do — while being coarser than radar in the present.
  *
- * Open-Meteo accepts a comma-separated list of coordinates and answers with one
- * object per location in a single response, so an entire 11x11 field costs one
- * request rather than 121.
+ * One request brings every quantity for an area larger than the screen, because
+ * the service counts each grid point as a call: small pans and switching between
+ * rain, cloud and wind are then free.
  */
 class WeatherFieldSource(private val http: Http) {
 
-    suspend fun fetch(
-        bounds: GeoBounds,
-        metric: FieldMetric,
-        gridSize: Int = DEFAULT_GRID,
-        hours: Int = 24,
-    ): WeatherField? = withContext(Dispatchers.IO) {
-        val latitudes = mutableListOf<Double>()
-        val longitudes = mutableListOf<Double>()
-
-        // Row 0 is the north edge so the grid indexes like the screen.
-        for (row in 0 until gridSize) {
-            val latitude = bounds.north - bounds.latitudeSpan * row / (gridSize - 1).toDouble()
-            for (column in 0 until gridSize) {
-                val longitude = bounds.west + bounds.longitudeSpan * column / (gridSize - 1).toDouble()
-                latitudes += latitude
-                longitudes += longitude
-            }
+    suspend fun fetch(bounds: GeoBounds): Map<FieldMetric, WeatherField>? = withContext(Dispatchers.IO) {
+        val points = (0 until GRID * GRID).map { i ->
+            // Row 0 is the north edge so the grid indexes like the screen.
+            (bounds.north - bounds.latitudeSpan * (i / GRID) / (GRID - 1)) to (bounds.west + bounds.longitudeSpan * (i % GRID) / (GRID - 1))
         }
-
-        val url = buildString {
-            append("https://api.open-meteo.com/v1/forecast")
-            append("?latitude=").append(latitudes.joinToString(",") { fmt(it) })
-            append("&longitude=").append(longitudes.joinToString(",") { fmt(it) })
-            append("&hourly=").append(metric.apiField)
-            append("&forecast_days=2&timeformat=unixtime&wind_speed_unit=kmh&precipitation_unit=mm")
+        val url = "https://api.open-meteo.com/v1/forecast" +
+            "?latitude=" + points.joinToString(",") { fmt(it.first) } +
+            "&longitude=" + points.joinToString(",") { fmt(it.second) } +
+            "&hourly=" + FieldMetric.entries.joinToString(",") { it.apiField } +
+            "&forecast_hours=36&timeformat=unixtime&wind_speed_unit=kmh&precipitation_unit=mm"
+        try {
+            parse(http.json.parseToJsonElement(http.get(url).body), bounds)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
         }
-
-        val response = runCatching { http.get(url) }.getOrNull() ?: return@withContext null
-        val root = runCatching { http.json.parseToJsonElement(response.body) }.getOrNull() ?: return@withContext null
-
-        // One location returns an object; several return an array of them.
-        val locations: List<JsonObject> = when (root) {
-            is JsonArray -> root.map { it.jsonObject }
-            is JsonObject -> listOf(root)
-            else -> return@withContext null
-        }
-        if (locations.size != gridSize * gridSize) return@withContext null
-
-        val firstHourly = locations.first()["hourly"]?.jsonObject ?: return@withContext null
-        val times = firstHourly["time"]?.jsonArray?.mapNotNull { it.jsonPrimitive.longOrNull }
-            ?: return@withContext null
-        if (times.isEmpty()) return@withContext null
-
-        val hourCount = minOf(hours, times.size)
-        val values = FloatArray(hourCount * gridSize * gridSize)
-
-        locations.forEachIndexed { index, location ->
-            val series = location["hourly"]?.jsonObject
-                ?.get(metric.apiField)?.jsonArray
-                ?.map { it.jsonPrimitive.doubleOrNull ?: 0.0 }
-                ?: return@forEachIndexed
-            val row = index / gridSize
-            val column = index % gridSize
-            for (hour in 0 until hourCount) {
-                values[hour * gridSize * gridSize + row * gridSize + column] =
-                    (series.getOrNull(hour) ?: 0.0).toFloat()
-            }
-        }
-
-        WeatherField(
-            bounds = bounds,
-            width = gridSize,
-            height = gridSize,
-            startEpoch = times.first(),
-            hourCount = hourCount,
-            values = values,
-            metric = metric,
-        )
     }
 
     private fun fmt(value: Double) = "%.3f".format(Locale.US, value)
 
     companion object {
-        /** 121 points: dense enough to show structure, small enough for one URL. */
-        const val DEFAULT_GRID = 11
+        /** Dense enough to show structure, small enough for one URL and a fair share of the quota. */
+        const val GRID = 10
+
+        /** Several locations come back as an array with one object each, in the order asked. */
+        fun parse(root: JsonElement, bounds: GeoBounds): Map<FieldMetric, WeatherField>? {
+            val hourly = (root as? JsonArray)?.map { it.jsonObject["hourly"]?.jsonObject ?: return null } ?: return null
+            if (hourly.size != GRID * GRID) return null
+            val times = hourly.first()["time"]?.jsonArray?.mapNotNull { it.jsonPrimitive.longOrNull }.orEmpty()
+            if (times.isEmpty()) return null
+            return FieldMetric.entries.associateWith { metric ->
+                val values = FloatArray(times.size * GRID * GRID)
+                hourly.forEachIndexed { point, h ->
+                    h[metric.apiField]?.jsonArray?.forEachIndexed { hour, v ->
+                        if (hour < times.size) values[hour * GRID * GRID + point] = (v.jsonPrimitive.doubleOrNull ?: 0.0).toFloat()
+                    }
+                }
+                WeatherField(bounds, GRID, GRID, times.first(), times.size, values, metric)
+            }
+        }
     }
 }
 
@@ -179,10 +145,10 @@ object FieldPalette {
 
     private val cloud = listOf(
         Stop(0f, 0x00000000),
-        Stop(25f, 0x1AFFFFFF),
-        Stop(55f, 0x4DE8ECF0.toInt()),
-        Stop(80f, 0x80D2D8DE.toInt()),
-        Stop(100f, 0xA6BCC4CC.toInt()),
+        Stop(25f, 0x1A9AA6B2),
+        Stop(55f, 0x5593A0AE.toInt()),
+        Stop(80f, 0x8C8593A2.toInt()),
+        Stop(100f, 0xB8738292.toInt()),
     )
 
     private val wind = listOf(
@@ -193,6 +159,12 @@ object FieldPalette {
         Stop(85f, 0xBFD4552F.toInt()),
         Stop(120f, 0xD9A03060.toInt()),
     )
+
+    /** Rainfall for the terminal: brightness of one colour, in steps, as its screens did it. */
+    fun mono(value: Float, ink: Int): Int {
+        val alpha = when { value < 0.1f -> 0; value < 1f -> 90; value < 3f -> 140; value < 8f -> 195; else -> 255 }
+        return (alpha shl 24) or (ink and 0xFFFFFF)
+    }
 
     fun colorFor(metric: FieldMetric, value: Float): Int {
         val stops = when (metric) {

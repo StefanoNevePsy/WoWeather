@@ -29,11 +29,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -67,7 +66,7 @@ fun SText(
         text = text,
         modifier = modifier,
         style = style.copy(
-            color = resolved.copy(alpha = resolved.alpha * emphasis),
+            color = resolved.copy(alpha = resolved.alpha * legible(emphasis)),
             textAlign = textAlign ?: style.textAlign,
         ),
         maxLines = maxLines,
@@ -90,63 +89,18 @@ fun SText(
     BasicText(
         text = text,
         modifier = modifier,
-        style = style.copy(color = resolved.copy(alpha = resolved.alpha * emphasis)),
+        style = style.copy(color = resolved.copy(alpha = resolved.alpha * legible(emphasis))),
         maxLines = maxLines,
         overflow = overflow,
     )
 }
 
+/** Raises faint text towards full ink; decoration keeps its own alpha. */
+@Composable
+private fun legible(emphasis: Float): Float =
+    if (emphasis >= 1f) 1f else emphasis + (1f - emphasis) * Skins.lift(Sereno.style)
+
 private val Color.isSpecified: Boolean get() = this != Color.Unspecified
-
-/**
- * A section label: small, uppercase, widely tracked.
- *
- * This is the device that replaces card headers throughout Sereno. A label plus
- * a hairline organises a page just as clearly as a container does, without
- * chopping it into boxes.
- */
-@Composable
-fun SectionLabel(
-    text: String,
-    modifier: Modifier = Modifier,
-    trailing: (@Composable RowScope.() -> Unit)? = null,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SText(
-            text = text.uppercase(),
-            style = Sereno.type.label,
-            emphasis = Emphasis.tertiary,
-        )
-        Spacer(Modifier.width(Space.md))
-        Box(
-            Modifier
-                .weight(1f)
-                .height(Stroke.hairline)
-                .background(Sereno.atmosphere.hairline),
-        )
-        if (trailing != null) {
-            Spacer(Modifier.width(Space.md))
-            trailing()
-        }
-    }
-}
-
-/** A hairline rule. Sereno's only separator: there are no dividers with weight. */
-@Composable
-fun Rule(
-    modifier: Modifier = Modifier,
-    emphasis: Float = Emphasis.hairline,
-) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(Stroke.hairline)
-            .background(Sereno.atmosphere.ink(emphasis)),
-    )
-}
 
 /**
  * A tappable region with no ripple.
@@ -169,10 +123,12 @@ fun Pressable(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val motion = Sereno.motion
+    val style = Sereno.style
+    val depth = when (style) { DesignStyle.Sky, DesignStyle.Papercut -> 3f; DesignStyle.Dials -> 1.5f; else -> 0f }
 
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) pressScale else 1f,
-        animationSpec = motion.track(),
+        targetValue = if (pressed && enabled) 1f - (1f - pressScale) * depth else 1f,
+        animationSpec = if (pressed) motion.track() else motion.settle(),
         label = "pressScale",
     )
     val alpha by animateFloatAsState(
@@ -183,8 +139,14 @@ fun Pressable(
 
     Box(
         modifier = modifier
-            .scale(scale)
-            .alpha(alpha)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+                // Paper bends towards the finger; a machine button sinks.
+                if (style == DesignStyle.Papercut) rotationZ = (1f - scale) * 40f
+                if (style == DesignStyle.Dials) translationY = (1f - alpha) * 5f * density
+            }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -193,40 +155,6 @@ fun Pressable(
                 onClick = onClick,
             ),
         contentAlignment = contentAlignment,
-        content = content,
-    )
-}
-
-/**
- * A very low-contrast surface.
- *
- * Used sparingly — for the few places that genuinely need to read as a distinct
- * plane, such as a sheet or a selected segment. It is a wash of ink at 4–7%
- * with a hairline, never a shadowed card.
- */
-@Composable
-fun Veil(
-    modifier: Modifier = Modifier,
-    corner: Dp = Radius.hair,
-    strength: Float = Emphasis.veil,
-    bordered: Boolean = true,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val atmosphere = Sereno.atmosphere
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(corner))
-            .background(atmosphere.ink(strength))
-            .then(
-                if (bordered) {
-                    Modifier.background(
-                        Brush.verticalGradient(
-                            0f to atmosphere.ink(Emphasis.whisper),
-                            1f to Color.Transparent,
-                        ),
-                    )
-                } else Modifier,
-            ),
         content = content,
     )
 }
@@ -262,59 +190,5 @@ fun Skeleton(
             .clip(RoundedCornerShape(corner))
             .background(atmosphere.ink(pulse))
             .clearAndSetSemantics { },
-    )
-}
-
-/** A labelled value, the workhorse row of the conditions section. */
-@Composable
-fun ValueRow(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    detail: String? = null,
-    accent: Color? = null,
-    leading: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 34.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (leading != null) {
-            Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) { leading() }
-            Spacer(Modifier.width(Space.md))
-        }
-        SText(label, style = Sereno.type.body, emphasis = Emphasis.secondary)
-        Spacer(Modifier.weight(1f))
-        if (detail != null) {
-            SText(detail, style = Sereno.type.caption, emphasis = Emphasis.tertiary)
-            Spacer(Modifier.width(Space.sm))
-        }
-        SText(
-            value,
-            style = Sereno.type.data,
-            color = accent ?: Color.Unspecified,
-        )
-    }
-}
-
-/** Vertical rhythm helpers, so screens never hand-roll a `Spacer(17.dp)`. */
-@Composable fun GapRow() = Spacer(Modifier.height(Space.rowGap))
-@Composable fun GapBlock() = Spacer(Modifier.height(Space.blockGap))
-@Composable fun GapSection() = Spacer(Modifier.height(Space.sectionGap))
-
-@Composable
-fun HorizontalStack(
-    modifier: Modifier = Modifier,
-    spacing: Dp = Space.sm,
-    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
-    content: @Composable RowScope.() -> Unit,
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(spacing),
-        verticalAlignment = verticalAlignment,
-        content = content,
     )
 }

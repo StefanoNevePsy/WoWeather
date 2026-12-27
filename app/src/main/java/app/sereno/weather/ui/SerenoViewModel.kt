@@ -8,26 +8,33 @@ import app.sereno.weather.data.ForecastResource
 import app.sereno.weather.data.location.LocationResult
 import app.sereno.weather.data.prefs.SerenoSettings
 import app.sereno.weather.data.provider.RadarStatus
+import app.sereno.weather.design.DesignStyle
 import app.sereno.weather.design.Mood
 import app.sereno.weather.design.ThemeMode
+import app.sereno.weather.design.scene.SceneInfo
+import app.sereno.weather.domain.astro.Astro
 import app.sereno.weather.domain.mock.MockWeather
 import app.sereno.weather.domain.model.ForecastBundle
+import app.sereno.weather.domain.model.Nowcast
 import app.sereno.weather.domain.model.Place
 import app.sereno.weather.domain.model.PrecipUnit
 import app.sereno.weather.domain.model.PressureUnit
 import app.sereno.weather.domain.model.SpeedUnit
 import app.sereno.weather.domain.model.TemperatureUnit
 import app.sereno.weather.domain.model.WeatherCodes
+import app.sereno.weather.domain.radar.RadarNowcaster
+import app.sereno.weather.domain.radar.RadarOutlook
 import app.sereno.weather.i18n.Copy
 import app.sereno.weather.i18n.Lang
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class LocationPermissionState { Unknown, Granted, Denied, Disabled, Unavailable }
+enum class LocationPermissionState { Unknown, Locating, Granted, Denied, Disabled, Unavailable }
 
 data class AppState(
     val settings: SerenoSettings = SerenoSettings(),
@@ -38,6 +45,9 @@ data class AppState(
     val forecast: ForecastResource = ForecastResource.Loading,
     val locationState: LocationPermissionState = LocationPermissionState.Unknown,
     val radar: RadarStatus? = null,
+    /** What the national radar sees around the selected place; null outside Italy. */
+    val radarOutlook: RadarOutlook? = null,
+    val observedNowcast: Nowcast? = null,
     val searchQuery: String = "",
     val searchResults: List<Place> = emptyList(),
     val searching: Boolean = false,
@@ -57,6 +67,9 @@ data class AppState(
             is ForecastResource.Failed -> resource.lastKnown
             ForecastResource.Loading -> null
         }
+
+    /** Radar for the next hour where it has something to say, the models otherwise. */
+    val nowcast: Nowcast? get() = observedNowcast ?: bundle?.nowcast
 
     val refreshing: Boolean
         get() = forecast is ForecastResource.Loading ||
@@ -79,6 +92,33 @@ data class AppState(
             val isDay = current?.isDay ?: hour?.isDay ?: true
             return WeatherCodes.mood(code, isDay)
         }
+
+    /** The sky to draw behind everything: the real sun and moon over this place. */
+    fun scene(nowEpoch: Long): SceneInfo {
+        val mood = mood
+        val at = selectedPlace?.coordinates ?: return SceneInfo(mood = mood, sunAltitude = if (mood.isNight) -30f else 38f)
+        val now = bundle?.hours?.lastOrNull { it.epochSeconds <= nowEpoch }
+        val day = bundle?.today(nowEpoch)
+        val rise = day?.sunriseEpoch
+        val set = day?.sunsetEpoch
+        val altitude = Astro.sunAltitude(nowEpoch, at).toFloat()
+        val mocked = settings.mockState != null
+        val progress = when {
+            mocked || rise == null || set == null -> 0.7f
+            nowEpoch in rise..set -> (nowEpoch - rise).toFloat() / (set - rise)
+            // The night runs from sunset to the next sunrise, near enough.
+            nowEpoch > set -> (nowEpoch - set).toFloat() / (86_400 - (set - rise))
+            else -> 1f - (rise - nowEpoch).toFloat() / (86_400 - (set - rise))
+        }.coerceIn(0f, 1f)
+        return SceneInfo(
+            mood = mood,
+            sunAltitude = if (mocked) (if (mood.isNight) -30f else 38f) else altitude,
+            progress = progress,
+            moonPhase = Astro.moon(nowEpoch).phase.toFloat(),
+            intensity = ((now?.precipitation ?: 0.8) / 4.0).toFloat().coerceIn(0.25f, 1f),
+            windKmh = (bundle?.current?.windSpeed ?: now?.windSpeed ?: 10.0).toFloat(),
+        )
+    }
 }
 
 /**
@@ -153,6 +193,9 @@ class SerenoViewModel(private val container: Container, deviceLanguage: Lang) : 
 
     fun resolveLocation() {
         viewModelScope.launch {
+            if (container.location.hasPermission() && _state.value.currentLocationPlace == null) {
+                _state.update { it.copy(locationState = LocationPermissionState.Locating) }
+            }
             if (!container.location.hasPermission()) {
                 _state.update { it.copy(locationState = LocationPermissionState.Denied) }
                 if (_state.value.selectedPlace != null) loadForecast()
@@ -205,7 +248,8 @@ class SerenoViewModel(private val container: Container, deviceLanguage: Lang) : 
                 copy = current.copy,
             )
             forecastJob?.cancel()
-            _state.update { it.copy(forecast = ForecastResource.Data(bundle, refreshing = false)) }
+            radarJob?.cancel()
+            _state.update { it.copy(forecast = ForecastResource.Data(bundle, refreshing = false), radarOutlook = null, observedNowcast = null) }
             return
         }
 
@@ -220,15 +264,76 @@ class SerenoViewModel(private val container: Container, deviceLanguage: Lang) : 
                 }
             }
         }
-        viewModelScope.launch {
+        loadRadar(place)
+    }
+
+    private var radarJob: Job? = null
+
+    /** The radar moves every five minutes, so it is refreshed apart from the forecast. */
+    private fun loadRadar(place: Place) {
+        radarJob?.cancel()
+        radarJob = viewModelScope.launch {
+            val outlook = runCatching { container.repository.radarOutlook(place) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+            val now = System.currentTimeMillis() / 1000
+            _state.update { state ->
+                if (state.selectedPlace?.id != place.id) return@update state
+                val bundle = state.bundle
+                val snow = (bundle?.hours?.lastOrNull { it.epochSeconds <= now }?.snowfall ?: 0.0) > 0.05
+                state.copy(
+                    radarOutlook = outlook?.takeIf { now - it.observedEpoch < 45 * 60 },
+                    observedNowcast = outlook?.let { RadarNowcaster.toNowcast(it, now, bundle?.nowcast, snow) },
+                )
+            }
             val status = runCatching { container.repository.radarStatus(place) }.getOrNull()
             _state.update { it.copy(radar = status) }
         }
     }
 
+    private var lastSeen = 0L
+
+    /** Coming back to the app after a while should never show the old weather. */
+    fun onForeground() {
+        val now = System.currentTimeMillis() / 1000
+        if (now - lastSeen < 5 * 60) return
+        val returning = lastSeen != 0L
+        lastSeen = now
+        if (returning) { resolveLocation(); loadForecast() }
+        viewModelScope.launch { if (container.settings.settings.first().autoUpdate) container.updater.check() }
+    }
+
+    /** Moves to the next or previous place, as swiping the headline does. */
+    fun stepPlace(by: Int) {
+        val places = _state.value.allPlaces
+        val index = places.indexOfFirst { it.id == _state.value.selectedPlace?.id }
+        places.getOrNull(index + by)?.let { selectPlace(it.id) }
+    }
+
+    fun checkForUpdate() = viewModelScope.launch { container.updater.check(force = true) }
+
+    fun installUpdate() = viewModelScope.launch {
+        val release = container.updater.state.value.pending ?: return@launch
+        if (container.updater.download(release)) container.updater.install(release)
+    }
+
+    fun skipUpdate() = viewModelScope.launch {
+        container.updater.state.value.pending?.let { container.settings.skipVersion(it.version) }
+        container.updater.dismiss()
+    }
+
+    fun setStyle(style: DesignStyle) = viewModelScope.launch { container.settings.setStyle(style) }
+    fun setAutoUpdate(value: Boolean) = viewModelScope.launch { container.settings.setAutoUpdate(value) }
+
     fun selectPlace(placeId: String) {
         if (placeId == _state.value.selectedPlaceId) return
-        _state.update { it.copy(selectedPlaceId = placeId, forecast = ForecastResource.Loading) }
+        _state.update {
+            // The cached forecast is shown at once; the network replaces it.
+            val known = it.placeSummaries[placeId]
+            it.copy(
+                selectedPlaceId = placeId, radarOutlook = null, observedNowcast = null,
+                forecast = if (known != null) ForecastResource.Data(known, refreshing = true) else ForecastResource.Loading,
+            )
+        }
         viewModelScope.launch { container.places.select(placeId) }
         loadForecast()
     }

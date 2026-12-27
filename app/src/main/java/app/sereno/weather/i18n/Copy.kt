@@ -34,7 +34,7 @@ class Copy(val lang: Lang) {
     val map get() = t("Mappa", "Map")
     val places get() = t("Luoghi", "Places")
     val settings get() = t("Impostazioni", "Settings")
-    val forecastLab get() = t("Forecast Lab", "Forecast Lab")
+    val forecastLab get() = t("Modelli", "Models")
     val developer get() = t("Sviluppatore", "Developer")
 
     // --- general -------------------------------------------------------------
@@ -255,6 +255,109 @@ class Copy(val lang: Lang) {
     val play get() = t("Riproduci", "Play")
     val pause get() = t("Pausa", "Pause")
     val radarUnavailable get() = t("Radar non disponibile", "Radar unavailable")
+
+    // --- today ------------------------------------------------------------------
+    val nextHours get() = t("Prossime ore", "Next hours")
+    val conditions get() = t("Adesso", "Right now")
+    val nextDays get() = t("Prossimi giorni", "Next days")
+    val alertsTitle get() = t("Avvisi", "Warnings")
+    val planTitle get() = t("Per organizzarti", "Plan your day")
+    val skyTitle get() = t("Sole e luna", "Sun and moon")
+    val radarTitle get() = t("Radar", "Radar")
+
+    fun versusYesterday(delta: Int): String? = when {
+        delta >= 2 -> t("$delta gradi in più di ieri a quest'ora.", "$delta degrees warmer than this time yesterday.")
+        delta <= -2 -> t("${-delta} gradi in meno di ieri a quest'ora.", "${-delta} degrees colder than this time yesterday.")
+        else -> null
+    }
+
+    fun bestTime(from: String, to: String) = t("Il momento migliore per uscire è tra le $from e le $to.", "The best time to be outside is $from to $to.")
+    val noBestTime get() = t("Oggi nessuna fascia di luce è davvero piacevole all'aperto.", "No stretch of daylight is really pleasant outdoors.")
+    fun umbrellaFrom(hour: String) = t("Porta l'ombrello: pioggia dalle $hour.", "Take an umbrella: rain from $hour.")
+    val noUmbrella get() = t("L'ombrello puoi lasciarlo a casa.", "You can leave the umbrella at home.")
+    fun wear(layer: app.sereno.weather.domain.advice.Advisor.Layer, feel: String): String = when (layer) {
+        app.sereno.weather.domain.advice.Advisor.Layer.Shirt -> t("Basta una maglietta, percepita minima $feel.", "A T-shirt will do: it won't feel below $feel.")
+        app.sereno.weather.domain.advice.Advisor.Layer.Jumper -> t("Serve una felpa, percepita fino a $feel.", "Bring a jumper: it will feel like $feel at the coldest.")
+        app.sereno.weather.domain.advice.Advisor.Layer.Jacket -> t("Serve una giacca, percepita fino a $feel.", "Wear a jacket: it will feel like $feel at the coldest.")
+        app.sereno.weather.domain.advice.Advisor.Layer.Coat -> t("Cappotto pesante, percepita fino a $feel.", "Heavy coat: it will feel like $feel at the coldest.")
+    }
+    val sunscreen get() = t("Sole forte nelle ore centrali: serve la crema.", "Strong midday sun: wear sunscreen.")
+
+    fun moonPhase(octant: Int): String = when (octant) {
+        0 -> t("Luna nuova", "New moon")
+        1 -> t("Luna crescente", "Waxing crescent")
+        2 -> t("Primo quarto", "First quarter")
+        3 -> t("Gibbosa crescente", "Waxing gibbous")
+        4 -> t("Luna piena", "Full moon")
+        5 -> t("Gibbosa calante", "Waning gibbous")
+        6 -> t("Ultimo quarto", "Last quarter")
+        else -> t("Luna calante", "Waning crescent")
+    }
+    fun nextFull(date: String) = t("Prossima piena: $date", "Next full moon: $date")
+    fun daylight(h: Long, m: Long) = t("$h h $m min di luce", "$h h $m min of daylight")
+
+    val pollen get() = t("Pollini", "Pollen")
+    fun pollenKind(i: Int) = when (i) {
+        0 -> t("Ontano", "Alder"); 1 -> t("Betulla", "Birch"); 2 -> t("Graminacee", "Grass")
+        3 -> t("Artemisia", "Mugwort"); 4 -> t("Olivo", "Olive"); else -> t("Ambrosia", "Ragweed")
+    }
+    fun level(i: Int) = when (i) { 0 -> t("Assenti", "None"); 1 -> t("Bassi", "Low"); 2 -> t("Medi", "Moderate"); else -> t("Alti", "High") }
+
+    fun radarDistance(km: Int, side: String) = t("La pioggia più vicina è a $km km, a $side.", "The nearest rain is $km km away, to the $side.")
+    fun radarMotion(kmh: Int, side: String) = t("Si muove verso $side a $kmh km/h.", "It is moving $side at $kmh km/h.")
+    val radarClear get() = t("Nessuna pioggia nel raggio di 120 km.", "No rain within 120 km.")
+    val radarOver get() = t("Sta piovendo qui, secondo il radar.", "The radar shows rain over you.")
+    fun compass(degrees: Double): String {
+        val names = if (lang == Lang.It) listOf("nord", "nord-est", "est", "sud-est", "sud", "sud-ovest", "ovest", "nord-ovest")
+        else listOf("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
+        return names[((degrees + 22.5) / 45).toInt().mod(8)]
+    }
+    val openMap get() = t("Apri la mappa", "Open the map")
+    fun modelsUsed(n: Int) = t("$n modelli confrontati", "$n models compared")
+    fun ensembleWet(wet: Int, all: Int) = t("Piove in $wet scenari su $all.", "It rains in $wet of $all scenarios.")
+
+    // --- first run ----------------------------------------------------------------
+    val welcomeTitle get() = t("Dove ti trovi?", "Where are you?")
+    val welcomeBody get() = t(
+        "Sereno mostra il meteo del posto in cui sei. La posizione resta sul telefono: ai servizi meteo arrivano solo le coordinate.",
+        "Sereno shows the weather where you are. Your location stays on the phone: weather services only receive coordinates.",
+    )
+    val searchInstead get() = t("Cerca una città", "Search for a city")
+    val locating get() = t("Sto cercando la tua posizione", "Finding where you are")
+
+    // --- updates --------------------------------------------------------------------
+    val updates get() = t("Aggiornamenti", "Updates")
+    val checkNow get() = t("Cerca aggiornamenti", "Check for updates")
+    val upToDate get() = t("Hai l'ultima versione", "You have the latest version")
+    fun updateAvailable(v: String) = t("È disponibile Sereno $v", "Sereno $v is available")
+    val updateInstall get() = t("Scarica e installa", "Download and install")
+    val updateReady get() = t("Installa ora", "Install now")
+    val updateLater get() = t("Più tardi", "Later")
+    val updateSkip get() = t("Salta questa versione", "Skip this version")
+    fun downloading(p: Int) = t("Scarico: $p%", "Downloading: $p%")
+    val verifying get() = t("Verifico firma e integrità", "Checking signature and integrity")
+    val installing get() = t("Installo", "Installing")
+    val autoUpdate get() = t("Aggiornamento automatico", "Automatic updates")
+    val autoUpdateDetail get() = t(
+        "Scarica le nuove versioni da GitHub quando sei in Wi-Fi.", "Downloads new versions from GitHub when you are on Wi-Fi.",
+    )
+    val allowInstall get() = t("Consenti a Sereno di installare aggiornamenti", "Allow Sereno to install updates")
+    val allowInstallBody get() = t(
+        "Android lo chiede una volta sola, per ogni app che non arriva dal Play Store.", "Android asks this once, for any app that does not come from the Play Store.",
+    )
+    val openSettings get() = t("Apri impostazioni", "Open settings")
+    val whatsNew get() = t("Novità", "What's new")
+
+    // --- design ----------------------------------------------------------------------
+    val designTitle get() = t("Stile", "Style")
+    fun styleName(s: app.sereno.weather.design.DesignStyle) = when (s) {
+        app.sereno.weather.design.DesignStyle.Sky -> t("Cielo", "Sky")
+        app.sereno.weather.design.DesignStyle.Papercut -> t("Carta", "Papercut")
+        app.sereno.weather.design.DesignStyle.Poster -> t("Manifesto", "Poster")
+        app.sereno.weather.design.DesignStyle.Dials -> t("Strumenti", "Dials")
+        app.sereno.weather.design.DesignStyle.Phosphor -> t("Fosfori", "Phosphor")
+    }
+    val lightingTitle get() = t("Chiaro o scuro", "Light or dark")
 
     // --- relative time ----------------------------------------------------------
     fun minutesAgo(minutes: Long): String = when {

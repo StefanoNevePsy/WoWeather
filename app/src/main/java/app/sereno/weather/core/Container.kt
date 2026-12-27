@@ -13,6 +13,7 @@ import app.sereno.weather.data.provider.OpenMeteoAirQualityProvider
 import app.sereno.weather.data.provider.OpenMeteoGeocodingProvider
 import app.sereno.weather.data.provider.OpenMeteoProvider
 import app.sereno.weather.data.provider.RadarDpcProvider
+import app.sereno.weather.update.Updater
 
 /**
  * Dependency wiring, done by hand.
@@ -43,6 +44,8 @@ class Container(private val context: Context) {
             context.resources.configuration.locales[0]?.country
         }
     }
+
+    val updater: Updater by lazy { Updater(context, http) }
 
     val cache: ForecastCache by lazy { ForecastCache(context) }
 

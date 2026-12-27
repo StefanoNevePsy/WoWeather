@@ -1,17 +1,15 @@
 package app.sereno.weather.ui.chart
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import app.sereno.weather.design.LocalReveal
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -19,7 +17,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -113,7 +110,6 @@ fun ModelComparisonChart(
     val motion = Sereno.motion
     val type = Sereno.type
     val measurer = rememberTextMeasurer()
-    val inspecting = LocalInspectionMode.current
     val showAxis = LocalChartAxes.current
 
     val timeline = remember(seriesByModel, nowEpoch, hoursShown) {
@@ -141,58 +137,51 @@ fun ModelComparisonChart(
         }
     }
 
-    var appeared by remember { mutableStateOf(false) }
-    LaunchedEffect(metric, seriesByModel) { appeared = true }
-    val progress by animateFloatAsState(
-        targetValue = if (appeared || inspecting || motion.reduceMotion) 1f else 0f,
-        animationSpec = motion.draw(),
-        label = "labDraw",
-    )
+    val reveal = LocalReveal.current
+    // Lines are redrawn when the quantity changes, as well as on arrival.
+    val redraw = remember(metric) { Animatable(if (motion.reduceMotion) 1f else 0f) }
+    LaunchedEffect(metric) { redraw.animateTo(1f, motion.draw()) }
 
     Canvas(
         modifier
             .fillMaxWidth()
             .height(CHART_HEIGHT.dp)
             .clearAndSetSemantics { }
-            .pointerInput(timeline) {
+            .pointerInput(timeline, showAxis) {
                 detectTapGestures { offset ->
-                    onSelect(epochAt(offset.x, size.width.toFloat(), timeline))
+                    onSelect(epochAt(offset.x, size.width.toFloat(), if (showAxis) GUTTER.toPx() else 0f, timeline))
                 }
             }
-            .pointerInput(timeline) {
-                detectDragGestures(
+            .pointerInput(timeline, showAxis) {
+                detectHorizontalDragGestures(
                     onDragEnd = { onSelect(null) },
                     onDragCancel = { onSelect(null) },
                 ) { change, _ ->
-                    onSelect(epochAt(change.position.x, size.width.toFloat(), timeline))
+                    onSelect(epochAt(change.position.x, size.width.toFloat(), if (showAxis) GUTTER.toPx() else 0f, timeline))
                 }
             },
     ) {
+        val left = if (showAxis) GUTTER.toPx() else 0f
+        val progress = minOf(reveal.value, redraw.value).coerceIn(0f, 1f)
         val top = 12.dp.toPx()
         val bottom = size.height - 22.dp.toPx()
-        val step = size.width / timeline.size
-        fun centreX(index: Int) = step * (index + 0.5f)
+        val step = (size.width - left) / timeline.size
+        fun centreX(index: Int) = left + step * (index + 0.5f)
         fun y(value: Double) = Curves.project(value, range.start, range.endInclusive, top, bottom)
 
-        // Gridlines, labelled in the metric's own units so the reader never has
-        // to guess whether a line means millimetres or per cent.
-        drawValueAxis(
-            ticks = if (showAxis) {
-                axisTicks(range.start, range.endInclusive, top, bottom, labelMiddle = false) { value ->
-                    when (metric) {
-                        LabMetric.Temperature -> formatter.temperature(value)
-                        LabMetric.Precipitation -> formatter.precipitation(value)
-                        LabMetric.Wind -> formatter.speed(value)
-                        LabMetric.Cloud -> formatter.percent(value)
-                    }
-                }
-            } else {
-                listOf(0f, 0.5f, 1f).map { AxisTick(bottom - (bottom - top) * it, "") }
-            },
-            measurer = measurer,
-            labelStyle = type.tick.copy(color = atmosphere.ink(Emphasis.quaternary)),
-            gridColor = atmosphere.ink(Emphasis.whisper + 0.02f),
-        )
+        val tick = type.tick.copy(color = atmosphere.ink.copy(alpha = 0.72f))
+        val levels = listOf(range.start, (range.start + range.endInclusive) / 2, range.endInclusive)
+        grid(levels.map(::y), left, size.width, atmosphere, bottom = bottom)
+        if (showAxis) levels.forEach { value ->
+            val text = when (metric) {
+                LabMetric.Temperature -> formatter.temperature(value)
+                LabMetric.Precipitation -> formatter.precipitation(value, withUnit = false)
+                LabMetric.Wind -> formatter.speed(value, withUnit = false).substringBefore('.').substringBefore(',')
+                LabMetric.Cloud -> formatter.percent(value)
+            }
+            val l = measurer.measure(text, tick, maxLines = 1, softWrap = false)
+            drawText(l, topLeft = Offset(left - 7.dp.toPx() - l.size.width, y(value) - l.size.height / 2f))
+        }
 
         // The envelope.
         val upper = mutableListOf<Offset>()
@@ -218,8 +207,8 @@ fun ModelComparisonChart(
             if (points.size < 2) return@forEach
             val dash = ModelStyles.dash(model)
             drawPath(
-                path = Curves.smooth(points),
-                color = ModelStyles.color(model, atmosphere.dark).copy(alpha = progress),
+                path = partial(route(points, atmosphere.style), progress),
+                color = ModelStyles.color(model, atmosphere.dark),
                 style = Stroke(
                     width = ModelStyles.strokeWidth(model).dp.toPx(),
                     cap = StrokeCap.Round,
@@ -256,21 +245,19 @@ fun ModelComparisonChart(
         }
 
         // Axis: hour labels every six hours, plus a day boundary tick.
-        val tickStyle = type.tick.copy(color = atmosphere.ink(Emphasis.quaternary))
+        val tickStyle = tick
         timeline.forEachIndexed { index, epoch ->
             val hour = formatter.hourOfDay(epoch)
             if (hour % 6 != 0) return@forEachIndexed
             val label = if (hour == 0) formatter.weekdayShort(epoch) else formatter.hourShort(epoch)
             val measured = measurer.measure(label, tickStyle)
             drawText(
-                textMeasurer = measurer,
-                text = label,
+                measured,
                 topLeft = Offset(
                     (centreX(index) - measured.size.width / 2f)
                         .coerceIn(0f, size.width - measured.size.width),
-                    size.height - 15.dp.toPx(),
+                    size.height - 16.dp.toPx(),
                 ),
-                style = tickStyle,
             )
             if (hour == 0) {
                 drawLine(
@@ -284,11 +271,12 @@ fun ModelComparisonChart(
     }
 }
 
-private const val CHART_HEIGHT = 210f
+private const val CHART_HEIGHT = 250f
+private val GUTTER = 36.dp
 
-private fun epochAt(x: Float, width: Float, timeline: List<Long>): Long? {
+private fun epochAt(x: Float, width: Float, left: Float, timeline: List<Long>): Long? {
     if (timeline.isEmpty() || width <= 0f) return null
-    val step = width / timeline.size
-    val index = (x / step).toInt().coerceIn(0, timeline.lastIndex)
+    val step = (width - left) / timeline.size
+    val index = ((x - left) / step).toInt().coerceIn(0, timeline.lastIndex)
     return timeline[index]
 }

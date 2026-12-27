@@ -23,22 +23,22 @@ import androidx.compose.ui.unit.dp
 import app.sereno.weather.data.ForecastResource
 import app.sereno.weather.data.provider.RadarStatus
 import app.sereno.weather.design.Emphasis
-import app.sereno.weather.design.GapSection
 import app.sereno.weather.design.Glyph
 import app.sereno.weather.design.SText
-import app.sereno.weather.design.SectionLabel
 import app.sereno.weather.design.Sereno
 import app.sereno.weather.design.Space
+import app.sereno.weather.ui.components.IconAction
+import app.sereno.weather.ui.components.ScreenHeader
+import app.sereno.weather.ui.components.TextButton
+import app.sereno.weather.ui.components.ToggleRow
+import app.sereno.weather.ui.skin.Page
+import app.sereno.weather.ui.skin.Rule
+import app.sereno.weather.ui.skin.Section
 import app.sereno.weather.domain.mock.MockWeather
 import app.sereno.weather.domain.model.ConfidenceFactor
 import app.sereno.weather.i18n.Copy
 import app.sereno.weather.ui.AppState
 import app.sereno.weather.ui.Formatter
-import app.sereno.weather.ui.components.IconAction
-import app.sereno.weather.ui.components.ScreenHeader
-import app.sereno.weather.ui.components.SectionRule
-import app.sereno.weather.ui.components.SegmentedControl
-import app.sereno.weather.ui.components.TextButton
 
 /**
  * Developer tools.
@@ -72,23 +72,8 @@ fun DebugScreen(
     var cacheBytes by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(bundle) { cacheBytes = runCatching { cacheSize() }.getOrNull() }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .verticalScroll(scrollState)
-            .padding(horizontal = Space.pageMargin),
-    ) {
-        Spacer(Modifier.height(Space.sm))
-        ScreenHeader(
-            title = copy.developer,
-            subtitle = "Sereno diagnostics",
-            actions = { IconAction(Glyph.Close, copy.close, onClose) },
-        )
-
-        GapSection()
-        SectionLabel("Mock weather")
-        Spacer(Modifier.height(Space.md))
+    Page(scrollState, modifier, header = { ScreenHeader(copy.developer, actions = { IconAction(Glyph.Close, copy.close, onClose) }) }) {
+        Section("Mock weather") {
         SText(
             text = copy.t(
                 "Sostituisce la previsione reale con uno stato sintetico, passando comunque dal motore di sintesi.",
@@ -104,7 +89,7 @@ fun DebugScreen(
                 row.forEach { mock ->
                     val active = state.settings.mockState == mock.key
                     Row(Modifier.weight(1f).padding(end = Space.sm)) {
-                        app.sereno.weather.ui.components.ToggleRow(
+                        ToggleRow(
                             label = mock.label,
                             checked = active,
                             onCheckedChange = { checked -> onMockState(if (checked) mock.key else null) },
@@ -118,51 +103,45 @@ fun DebugScreen(
             Spacer(Modifier.height(Space.md))
             TextButton(copy.t("Torna al meteo reale", "Back to live weather"), onClick = { onMockState(null) })
         }
-
-        GapSection()
-        SectionLabel("Request")
-        Spacer(Modifier.height(Space.sm))
+        }
+        Section("Request") {
         DebugRow("Forecast provider", "Open-Meteo")
-        SectionRule()
+        Rule()
         DebugRow("Status", statusLabel(state.forecast))
-        SectionRule()
+        Rule()
         DebugRow("Latency", bundle?.let { "${it.latencyMs} ms" } ?: "—")
-        SectionRule()
+        Rule()
         DebugRow("From cache", bundle?.fromCache?.toString() ?: "—")
-        SectionRule()
+        Rule()
         DebugRow("Forecast age", bundle?.let { "${it.ageMinutes(nowEpoch)} min" } ?: "—")
-        SectionRule()
+        Rule()
         DebugRow("Fetched at", bundle?.let { formatter.time(it.fetchedAtEpoch) } ?: "—")
-        SectionRule()
+        Rule()
         DebugRow("Cache on disk", cacheBytes?.let { "${it / 1024} KB" } ?: "—")
-
-        GapSection()
-        SectionLabel("Location")
-        Spacer(Modifier.height(Space.sm))
+        }
+        Section("Location") {
         val place = state.selectedPlace
         DebugRow("Place", place?.name ?: "—")
-        SectionRule()
+        Rule()
         DebugRow(
             "Coordinates",
             place?.let {
                 "%.4f, %.4f".format(it.coordinates.latitude, it.coordinates.longitude)
             } ?: "—",
         )
-        SectionRule()
+        Rule()
         DebugRow("Timezone", bundle?.timezone ?: "—")
-        SectionRule()
+        Rule()
         DebugRow("UTC offset", bundle?.let { "${it.utcOffsetSeconds / 3600}h" } ?: "—")
-        SectionRule()
+        Rule()
         DebugRow("Permission", state.locationState.name)
-
-        GapSection()
-        SectionLabel("Models")
-        Spacer(Modifier.height(Space.sm))
+        }
+        Section("Models") {
         if (bundle == null) {
             SText("—", style = Sereno.type.body, emphasis = Emphasis.tertiary)
         } else {
             bundle.availability.forEachIndexed { index, availability ->
-                if (index > 0) SectionRule()
+                if (index > 0) Rule()
                 DebugRow(
                     label = availability.model.displayName,
                     value = if (availability.available) {
@@ -174,38 +153,33 @@ fun DebugScreen(
                 )
             }
         }
-
-        GapSection()
-        SectionLabel("Radar")
-        Spacer(Modifier.height(Space.sm))
+        }
+        Section("Radar") {
         DebugRow("DPC", radarLabel(state.radar, formatter))
-
-        GapSection()
-        SectionLabel("Confidence · next hour")
-        Spacer(Modifier.height(Space.sm))
+        }
+        Section("Confidence · next hour") {
         val nextHour = bundle?.hours?.firstOrNull { it.epochSeconds >= nowEpoch }
         if (nextHour == null) {
             SText("—", style = Sereno.type.body, emphasis = Emphasis.tertiary)
         } else {
             DebugRow("Score", "${nextHour.confidence.percent}% · ${nextHour.confidence.band}")
-            SectionRule()
+            Rule()
             DebugRow("Models", nextHour.confidence.modelCount.toString())
             nextHour.confidence.drivers.forEach { driver ->
-                SectionRule()
+                Rule()
                 DebugRow(
                     label = copy.confidenceFactor(driver.factor),
                     value = "${"%.2f".format(driver.score)} · ${unitFor(driver.factor, driver.value)}",
                 )
             }
         }
-
-        GapSection()
+        }
+        Section(null) {
         Row(Modifier.fillMaxWidth()) {
             TextButton(copy.refresh, onRefresh, Modifier.weight(1f))
             TextButton("Clear cache", { onClearCache(); cacheBytes = 0 }, Modifier.weight(1f))
         }
-
-        Spacer(Modifier.height(Space.railClearance))
+        }
     }
 }
 

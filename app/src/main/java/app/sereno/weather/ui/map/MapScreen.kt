@@ -1,8 +1,8 @@
 package app.sereno.weather.ui.map
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -23,494 +23,453 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.sereno.weather.data.net.Http
-import app.sereno.weather.data.provider.RadarStatus
-import app.sereno.weather.design.Emphasis
+import app.sereno.weather.data.provider.RadarDpcProvider
+import app.sereno.weather.design.Atmosphere
+import app.sereno.weather.design.DesignStyle
 import app.sereno.weather.design.Glyph
-import app.sereno.weather.design.Pressable
-import app.sereno.weather.design.SGlyph
+import app.sereno.weather.design.LocalAmbient
+import app.sereno.weather.design.OnPanel
 import app.sereno.weather.design.SText
 import app.sereno.weather.design.Sereno
-import app.sereno.weather.design.Space
+import app.sereno.weather.design.fract
+import app.sereno.weather.design.scene.cut
 import app.sereno.weather.domain.model.Coordinates
 import app.sereno.weather.i18n.Copy
 import app.sereno.weather.ui.AppState
 import app.sereno.weather.ui.Formatter
+import app.sereno.weather.ui.components.IconAction
 import app.sereno.weather.ui.components.SegmentedControl
+import app.sereno.weather.ui.skin.handCut
+import kotlin.math.roundToInt
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
+import kotlinx.coroutines.sync.Semaphore
+
+/** At this level a pixel is under a kilometre, already finer than what the satellite sees. */
+private const val SATELLITE_ZOOM = 6
+
+enum class MapLayer { Radar, Satellite, Lightning, Forecast }
 
 /**
- * The map.
- *
- * An honest note about what this shows: it is a **forecast field**, sampled
- * from the models on a grid and interpolated, not a radar image. That trade is
- * deliberate. Radar is sharper about the present but stops there; a model field
- * runs 24 hours forward, which is what makes the timeline at the bottom worth
- * dragging. Where Italy's DPC radar is reachable its status is reported
- * separately rather than being quietly blended in and passed off as the same
- * thing.
+ * The map: what is falling now, seen from the ground and from orbit, and what the
+ * models expect next. Observation and forecast are separate layers on purpose;
+ * blending them would make it impossible to tell which one you are looking at.
  */
+@OptIn(FlowPreview::class)
 @Composable
 fun MapScreen(
     state: AppState,
     formatter: Formatter,
     http: Http,
+    radar: RadarDpcProvider,
     nowEpoch: Long,
     modifier: Modifier = Modifier,
 ) {
     val copy = state.copy
-    val atmosphere = Sereno.atmosphere
+    val a = Sereno.atmosphere
     val motion = Sereno.motion
     val scope = rememberCoroutineScope()
-
-    val tileSource = remember(http) { TileSource(http, scope) }
-    val fieldSource = remember(http) { WeatherFieldSource(http) }
-
     val place = state.selectedPlace
-    var camera by remember(place?.id) {
-        mutableStateOf(
-            MapCamera(
-                center = place?.coordinates ?: Coordinates(42.5, 12.5),
-                zoom = 7.0,
-            ),
-        )
-    }
 
+    var layer by rememberSaveable { mutableStateOf(MapLayer.Radar) }
+    var metric by rememberSaveable { mutableStateOf(FieldMetric.Precipitation) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
-    var metric by remember { mutableStateOf(FieldMetric.Precipitation) }
-    var field by remember { mutableStateOf<WeatherField?>(null) }
-    var fieldBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
-    var loadingField by remember { mutableStateOf(false) }
-    var hourIndex by remember { mutableIntStateOf(0) }
-    var playing by remember { mutableStateOf(false) }
-    var lastFetchedBounds by remember { mutableStateOf<GeoBounds?>(null) }
+    var camera by remember(place?.id) { mutableStateOf(MapCamera(place?.coordinates ?: Coordinates(42.2, 12.6), if (place == null) 6.4 else 8.4)) }
+    var attempt by remember { mutableIntStateOf(0) }
 
-    // Refetch the field when the viewport has genuinely moved, debounced so a
-    // pan costs one request at the end rather than one per frame.
-    LaunchedEffect(viewport, metric) {
-        snapshotFlow { camera }
-            .debounce(500)
-            .distinctUntilChanged()
-            .collect { current ->
-                if (viewport.width == 0 || viewport.height == 0) return@collect
-                val bounds = current.bounds(viewport.width.toFloat(), viewport.height.toFloat())
-                val previous = lastFetchedBounds
-                if (previous != null && !bounds.differsMateriallyFrom(previous)) return@collect
-                loadingField = true
-                val fetched = fieldSource.fetch(bounds, metric)
-                if (fetched != null) {
-                    field = fetched
-                    lastFetchedBounds = bounds
-                    hourIndex = hourIndex.coerceIn(0, fetched.hourCount - 1)
-                }
-                loadingField = false
-            }
+    val dark = a.panelDark
+    val ink = a.panelInk.toArgb()
+    val mono = a.style == DesignStyle.Phosphor
+    val colour: (Float) -> Int = remember(mono, ink) { { v -> if (mono) FieldPalette.mono(v, ink) else FieldPalette.colorFor(FieldMetric.Precipitation, v) } }
+
+    val basemap = remember(http, dark, attempt) { TileSource(http, scope) { TileUrls.basemap(it, dark) } }
+    val national = remember(radar) { NationalRadar(radar) }
+    val world = remember(http) { WorldRadar(http, scope) }
+    val abroad = !RadarDpcProvider.covers(camera.center)
+
+    // Satellite images appear about 25 minutes after the scan.
+    val scans = remember(nowEpoch / 600, attempt) { (5 downTo 0).map { (nowEpoch - 35 * 60) / 600 * 600 - it * 600 } }
+    val satelliteGate = remember { Semaphore(6) }
+    val clouds = remember(scans) { scans.associateWith { t -> TileSource(http, scope, satelliteGate) { TileUrls.eumetsat("mtg_fd:rgb_geocolour", t, it) } } }
+    val infrared = remember(scans) { TileSource(http, scope, satelliteGate) { TileUrls.eumetsat("mtg_fd:ir105_hrfi", scans.last(), it) } }
+    val flashes = remember(scans) { scans.associateWith { t -> TileSource(http, scope, satelliteGate) { TileUrls.eumetsat("mtg_fd:li_afa", t, it, transparent = true) } } }
+
+    LaunchedEffect(layer, abroad, mono, ink, attempt, nowEpoch / 300) {
+        if (layer == MapLayer.Radar) if (abroad) world.load() else national.load(colour)
     }
 
-    // Re-render only when the hour or the field changes; this is the expensive
-    // step, so it must not run on every pan frame.
-    LaunchedEffect(field, hourIndex) {
-        val current = field
-        fieldBitmap = if (current == null) null else renderField(current, hourIndex)
-    }
+    val fields = remember(http) { WeatherFieldSource(http) }
+    var forecast by remember { mutableStateOf<Map<FieldMetric, WeatherField>?>(null) }
+    val field = forecast?.get(metric)
+    var fieldFailed by remember { mutableStateOf(false) }
+    var fieldPicture by remember { mutableStateOf<ImageBitmap?>(null) }
 
-    LaunchedEffect(playing, field) {
-        if (!playing) return@LaunchedEffect
-        val count = field?.hourCount ?: return@LaunchedEffect
-        while (true) {
-            delay(if (motion.reduceMotion) 900 else 420)
-            hourIndex = (hourIndex + 1) % count
+    // The forecast grid is a heavy request, so it happens only while its layer is
+    // open and only once the map has stopped moving.
+    LaunchedEffect(layer, viewport, attempt) {
+        if (layer != MapLayer.Forecast || viewport.width == 0) return@LaunchedEffect
+        snapshotFlow { camera }.debounce(600).collect { view ->
+            val bounds = view.bounds(viewport.width.toFloat(), viewport.height.toFloat())
+            val had = forecast?.values?.first()
+            if (had != null && had.bounds.serves(bounds) && nowEpoch - had.startEpoch < 7200) return@collect
+            val answer = fields.fetch(bounds.padded(0.3))
+            fieldFailed = answer == null && forecast == null
+            if (answer != null) forecast = answer
         }
     }
+
+    val times: List<Long> = when (layer) {
+        MapLayer.Radar -> if (abroad) world.frames.map { it.first } else national.epochs
+        MapLayer.Satellite, MapLayer.Lightning -> scans
+        MapLayer.Forecast -> field?.let { f -> (0 until f.hourCount).map { f.startEpoch + it * 3600 }.filter { it > nowEpoch - 3600 } }.orEmpty()
+    }
+    // Null means "the present end": the newest frame, or the first forecast hour.
+    var chosen by remember(layer, abroad) { mutableStateOf<Int?>(null) }
+    var playing by remember(layer) { mutableStateOf(false) }
+    val index = (chosen ?: if (layer == MapLayer.Forecast) 0 else times.lastIndex).coerceIn(0, times.lastIndex.coerceAtLeast(0))
+    val time = times.getOrNull(index)
+
+    LaunchedEffect(playing, times.size) {
+        if (!playing || times.size < 2) return@LaunchedEffect
+        while (true) {
+            // It lingers on the last frame, which is the one that matters.
+            delay(if (index == times.lastIndex && chosen == null) 200 else if ((chosen ?: 0) >= times.lastIndex) 1300 else 380)
+            chosen = ((chosen ?: times.lastIndex) + 1) % times.size
+        }
+    }
+
+    LaunchedEffect(field, metric, time, layer) {
+        val f = field ?: return@LaunchedEffect
+        if (layer == MapLayer.Forecast && time != null) fieldPicture = renderField(f, ((time - f.startEpoch) / 3600).toInt())
+    }
+
+    val measurer = rememberTextMeasurer(128)
+    val beat = LocalAmbient.current
+    val filter = remember(a.style, a.panel, dark) { tint(a, dark) }
+    val paleNames = dark || (layer == MapLayer.Satellite && clouds.values.any { it.health == LayerHealth.Ok })
+    val cityStyle = Sereno.type.caption.copy(
+        color = if (paleNames) Color.White else Color(0xFF14110F),
+        shadow = Shadow(if (paleNames) Color.Black else Color.White, blurRadius = 7f),
+    ).let { if (mono) { if (layer == MapLayer.Satellite) it else it.copy(color = a.panelInk) } else it }
+    val water = mapTones(a, dark).first
 
     Box(modifier.fillMaxSize()) {
-
-        // --- the map itself -------------------------------------------------
         Canvas(
-            Modifier
-                .fillMaxSize()
+            Modifier.fillMaxSize()
                 .onSizeChanged { viewport = it }
-                .clearAndSetSemantics { }
-                .pointerInput(Unit) {
-                    detectTransformGestures { _, pan, zoom, _ ->
+                .semantics { contentDescription = "${layerName(layer, copy)}. ${place?.name.orEmpty()}" }
+                .pointerInput(place?.id) {
+                    detectTransformGestures { focus, pan, zoom, _ ->
                         var next = camera.panBy(pan)
-                        if (zoom != 1f) next = next.zoomBy(zoom)
+                        if (zoom != 1f) next = next.zoomBy(zoom, focus, size.width.toFloat(), size.height.toFloat())
                         camera = next
                     }
+                }
+                .pointerInput(place?.id) {
+                    detectTapGestures(onDoubleTap = { at ->
+                        scope.launch {
+                            val from = camera
+                            val step = Animatable(0f)
+                            step.animateTo(1f, motion.page()) { camera = from.zoomBy(Math.pow(2.0, value.toDouble()).toFloat(), at, size.width.toFloat(), size.height.toFloat()) }
+                        }
+                    })
                 },
         ) {
-            drawRect(atmosphere.skyMid)
-
-            val tiles = visibleTiles(camera, size.width, size.height)
-            val tileSize = tileScreenSize(camera)
-            tiles.forEach { (key, position) ->
-                val bitmap = tileSource.tile(key, atmosphere.dark)
-                if (bitmap != null) {
-                    drawImage(
-                        image = bitmap,
-                        dstOffset = IntOffset(position.x.roundToInt(), position.y.roundToInt()),
-                        dstSize = IntSize(tileSize.roundToInt() + 1, tileSize.roundToInt() + 1),
-                        filterQuality = FilterQuality.Medium,
-                    )
+            drawRect(water)
+            drawTiles(basemap, camera, sharpLevel(camera), filter, sharp = true)
+            if (layer == MapLayer.Satellite) time?.let { t ->
+                // Pictures already here stay on screen until this one has arrived.
+                val level = sharpLevel(camera, 512, SATELLITE_ZOOM)
+                (listOf(scans.last()) + scans.filter { it < t }).forEach { drawTiles(clouds.getValue(it), camera, level, held = true) }
+                drawTiles(clouds.getValue(t), camera, level)
+            }
+            when (layer) {
+                MapLayer.Radar -> if (abroad) {
+                    world.frames.getOrNull(index)?.let { drawTiles(it.second, camera, sharpLevel(camera, 512, WorldRadar.MAX_ZOOM), alpha = 0.85f) }
+                } else national.bounds?.let { b ->
+                    val picture = time?.let(national::picture) ?: times.asReversed().firstNotNullOfOrNull(national::picture)
+                    if (picture != null) drawOver(picture, b, camera, if (mono) FilterQuality.None else FilterQuality.Medium)
                 }
+                MapLayer.Lightning -> {
+                    drawTiles(infrared, camera, sharpLevel(camera, 512, SATELLITE_ZOOM), alpha = 0.4f)
+                    // The last hour of flashes, the oldest faintest.
+                    scans.forEachIndexed { i, t -> if (i <= index) drawTiles(flashes.getValue(t), camera, sharpLevel(camera, 512, SATELLITE_ZOOM), alpha = (1f - (index - i) * 0.17f).coerceAtLeast(0.15f)) }
+                }
+                MapLayer.Forecast -> field?.let { f -> fieldPicture?.let { drawOver(it, f.bounds, camera, FilterQuality.High) } }
+                MapLayer.Satellite -> Unit
             }
 
-            // A graticule. It is a genuine cartographic aid at low zoom, and it
-            // is also what stops the map from being a blank rectangle when the
-            // basemap provider is unreachable.
-            drawGraticule(camera, size.width, size.height, atmosphere.ink(0.07f))
-
-            // The forecast field, projected onto the box it was sampled over.
-            val current = field
-            val bitmap = fieldBitmap
-            if (current != null && bitmap != null) {
-                val topLeft = camera.project(
-                    Coordinates(current.bounds.north, current.bounds.west),
-                    size.width, size.height,
-                )
-                val bottomRight = camera.project(
-                    Coordinates(current.bounds.south, current.bounds.east),
-                    size.width, size.height,
-                )
-                val width = (bottomRight.x - topLeft.x).roundToInt()
-                val height = (bottomRight.y - topLeft.y).roundToInt()
-                if (width > 0 && height > 0) {
-                    drawImage(
-                        image = bitmap,
-                        dstOffset = IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()),
-                        dstSize = IntSize(width, height),
-                        filterQuality = FilterQuality.High,
-                        alpha = 0.92f,
-                    )
-                }
+            // Names, most important first; one that would touch another is left out.
+            val taken = mutableListOf<Rect>()
+            val here = place?.let { camera.project(it.coordinates, size.width, size.height) }
+            here?.let { taken += Rect(it, 18.dp.toPx()) }
+            Cities.asSequence().filter { it.rank <= camera.zoom + 0.6 }.sortedBy { it.rank }.forEach { c ->
+                val at = camera.project(Coordinates(c.lat, c.lon), size.width, size.height)
+                if (at.x < 0 || at.y < 0 || at.x > size.width || at.y > size.height) return@forEach
+                val text = measurer.measure(if (mono) c.name.uppercase() else c.name, cityStyle, maxLines = 1, softWrap = false)
+                val box = Rect(Offset(at.x + 6.dp.toPx(), at.y - text.size.height / 2f), Size(text.size.width.toFloat(), text.size.height.toFloat()))
+                if (taken.any { it.inflate(4.dp.toPx()).overlaps(box) }) return@forEach
+                taken += box
+                drawCircle(cityStyle.color, 2.dp.toPx(), at)
+                drawText(text, topLeft = box.topLeft)
             }
-
-            // The selected place.
-            if (place != null) {
-                val position = camera.project(place.coordinates, size.width, size.height)
-                drawCircle(Color.White.copy(alpha = 0.9f), radius = 6.dp.toPx(), center = position)
-                drawCircle(atmosphere.accent, radius = 4.dp.toPx(), center = position)
-                drawCircle(
-                    color = atmosphere.accent.copy(alpha = 0.35f),
-                    radius = 11.dp.toPx(),
-                    center = position,
-                    style = Stroke(width = 1.2.dp.toPx()),
-                )
+            if (here != null) {
+                val p = if (motion.ambientEnabled) fract(beat.value * 0.5f) else 0.35f
+                drawCircle(a.panelAccent, (9f + 20f * p) * density, here, alpha = (1f - p) * 0.7f, style = Stroke(2.4f * density))
+                drawCircle(Color.White, 8f * density, here)
+                drawCircle(a.panelAccent, 5.5f * density, here)
             }
         }
 
-        // --- top controls ----------------------------------------------------
-        Column(
-            Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(atmosphere.skyTop.copy(alpha = 0.92f), Color.Transparent),
-                    ),
-                )
-                .statusBarsPadding()
-                .padding(horizontal = Space.pageMargin)
-                .padding(top = Space.sm, bottom = Space.xl),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    SText(copy.precipitationMap, style = Sereno.type.headline, maxLines = 1)
-                    SText(
-                        text = if (tileSource.health == BasemapHealth.Failing) {
-                            copy.t(
-                                "Mappa di base non disponibile · campo attivo",
-                                "Basemap unavailable · field still active",
-                            )
-                        } else {
-                            radarNote(state.radar, copy, formatter)
-                        },
-                        style = Sereno.type.caption,
-                        emphasis = Emphasis.tertiary,
-                        maxLines = 1,
-                    )
-                }
-                Spacer(Modifier.width(Space.md))
-                Pressable(
-                    onClick = {
-                        place?.let { camera = camera.copy(center = it.coordinates, zoom = 7.0) }
-                    },
-                    modifier = Modifier.size(app.sereno.weather.design.Touch.compact),
-                    contentAlignment = Alignment.Center,
-                    onClickLabel = copy.useCurrentLocation,
-                ) {
-                    SGlyph(Glyph.Pin, size = 19.dp, contentDescription = copy.useCurrentLocation)
+        OnPanel {
+            Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().plate(1).padding(10.dp)) {
+                SegmentedControl(MapLayer.entries, layer, { layerName(it, copy) }, { picked ->
+                    layer = picked
+                    // From orbit a province is a handful of pixels: step back to where weather systems have a shape.
+                    if ((picked == MapLayer.Satellite || picked == MapLayer.Lightning) && camera.zoom > 6.4) scope.launch {
+                        val from = camera
+                        Animatable(0f).animateTo(1f, motion.page()) { camera = from.copy(zoom = from.zoom + (6.0 - from.zoom) * value) }
+                    }
+                }, height = 40.dp)
+                if (layer == MapLayer.Forecast) {
+                    Spacer(Modifier.height(8.dp))
+                    SegmentedControl(FieldMetric.entries, metric, { metricName(it, copy) }, { metric = it }, height = 36.dp)
                 }
             }
-
-            Spacer(Modifier.height(Space.md))
-            SegmentedControl(
-                options = FieldMetric.entries,
-                selected = metric,
-                label = { metricLabel(it, copy) },
-                onSelect = { metric = it; lastFetchedBounds = null },
-            )
-        }
-
-        // --- bottom controls -------------------------------------------------
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, atmosphere.skyLow.copy(alpha = 0.94f)),
-                    ),
-                )
-                .padding(horizontal = Space.pageMargin)
-                .padding(top = Space.sectionGap, bottom = Space.railClearance),
-        ) {
-            FieldLegend(metric, formatter, copy)
-
-            Spacer(Modifier.height(Space.lg))
-
-            val current = field
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Pressable(
-                    onClick = { playing = !playing },
-                    enabled = current != null,
-                    modifier = Modifier.size(app.sereno.weather.design.Touch.compact),
-                    contentAlignment = Alignment.Center,
-                    onClickLabel = if (playing) copy.pause else copy.play,
-                ) {
-                    SGlyph(
-                        glyph = if (playing) Glyph.Pause else Glyph.Play,
-                        size = 18.dp,
-                        emphasis = if (current == null) Emphasis.quaternary else Emphasis.primary,
-                    )
+            Column(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 14.dp)
+                    .padding(bottom = if (Sereno.style == DesignStyle.Sky) 90.dp else 78.dp).fillMaxWidth().plate(2).padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                val failing = when (layer) {
+                    MapLayer.Radar -> if (abroad) world.failed else national.failed
+                    MapLayer.Satellite -> clouds.values.last().health == LayerHealth.Failing
+                    MapLayer.Lightning -> flashes.values.last().health == LayerHealth.Failing
+                    MapLayer.Forecast -> fieldFailed
                 }
-                Spacer(Modifier.width(Space.md))
-                Column(Modifier.weight(1f)) {
-                    SText(
-                        text = when {
-                            loadingField && current == null -> copy.loading
-                            current == null -> copy.t("Nessun dato per quest'area", "No data for this area")
-                            else -> {
-                                val epoch = current.startEpoch + hourIndex * 3600L
-                                "${formatter.weekdayShort(epoch)} ${formatter.time(epoch)}"
+                val waiting = when (layer) {
+                    MapLayer.Radar -> !abroad && time != null && times.none { national.picture(it) != null }
+                    MapLayer.Satellite -> clouds.values.all { it.health == LayerHealth.Loading }
+                    MapLayer.Lightning -> flashes.values.all { it.health == LayerHealth.Loading }
+                    MapLayer.Forecast -> false
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (failing) IconAction(Glyph.Refresh, copy.retry, { attempt++ })
+                    else IconAction(if (playing) Glyph.Pause else Glyph.Play, if (playing) copy.pause else copy.play, { playing = !playing })
+                    Column(Modifier.weight(1f)) {
+                        SText(
+                            when {
+                                failing -> copy.t("Il servizio non risponde", "The service is not responding")
+                                time == null || waiting -> copy.loading
+                                else -> "${formatter.weekdayShort(time)} ${formatter.time(time)}"
+                            },
+                            style = Sereno.type.data, maxLines = 1,
+                        )
+                        if (!failing && !waiting) SText(
+                            when {
+                                time == null -> " "
+                                layer == MapLayer.Forecast -> copy.t("Previsione dei modelli", "Model forecast")
+                                nowEpoch - time < 90 -> copy.now
+                                else -> copy.t("Osservato ${(nowEpoch - time) / 60} min fa", "Observed ${(nowEpoch - time) / 60} min ago")
+                            },
+                            style = Sereno.type.caption, emphasis = 0.65f, maxLines = 1,
+                        )
+                    }
+                    if (place != null) IconAction(Glyph.Locate, copy.t("Torna a ${place.name}", "Back to ${place.name}"), {
+                        scope.launch {
+                            val from = camera
+                            val step = Animatable(0f)
+                            step.animateTo(1f, motion.page()) {
+                                camera = MapCamera(
+                                    Coordinates(
+                                        from.center.latitude + (place.coordinates.latitude - from.center.latitude) * value,
+                                        from.center.longitude + (place.coordinates.longitude - from.center.longitude) * value,
+                                    ), from.zoom + (8.4 - from.zoom) * value,
+                                )
                             }
-                        },
-                        style = Sereno.type.data,
-                        maxLines = 1,
-                    )
-                    if (current != null) Spacer(Modifier.height(Space.sm))
-                    Timeline(
-                        hourCount = current?.hourCount ?: 0,
-                        index = hourIndex,
-                        nowIndex = current?.let {
-                            ((nowEpoch - it.startEpoch) / 3600).toInt().coerceIn(0, it.hourCount - 1)
-                        },
-                        onSelect = { hourIndex = it; playing = false },
-                    )
+                        }
+                    })
+                }
+                if (times.size > 1) Timeline(times.size, index) { playing = false; chosen = it }
+                val legend = when (layer) {
+                    MapLayer.Radar -> if (abroad) null else FieldMetric.Precipitation
+                    MapLayer.Forecast -> metric
+                    else -> null
+                }
+                if (legend != null) Legend(legend, if (layer == MapLayer.Radar) colour else { v -> FieldPalette.colorFor(legend, v) })
+                SText(
+                    when (layer) {
+                        MapLayer.Radar -> if (abroad) "RainViewer" else "Radar-DPC (CC BY-SA)"
+                        MapLayer.Satellite, MapLayer.Lightning -> "EUMETSAT, Meteosat"
+                        MapLayer.Forecast -> "Open-Meteo"
+                    } + if (layer == MapLayer.Satellite) "" else ". Esri, OpenStreetMap" + if (basemap.health == LayerHealth.Failing) copy.t(" (mappa di base assente)", " (base map missing)") else "",
+                    Modifier.padding(top = 4.dp), style = Sereno.type.caption, emphasis = 0.55f, maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** Water and land for this language, in that order. */
+private fun mapTones(a: Atmosphere, dark: Boolean): Pair<Color, Color> = when (a.style) {
+    DesignStyle.Sky -> if (dark) Color(0xFF0E1A2B) to Color(0xFF24344B) else Color(0xFFB9D7EA) to Color(0xFFF4F3EC)
+    DesignStyle.Papercut -> if (dark) Color(0xFF1C2A52) to Color(0xFF4A4C7A) else Color(0xFF9CCBCB) to Color(0xFFF8E9C9)
+    DesignStyle.Poster -> if (dark) Color(0xFF111111) to Color(0xFF3A3A38) else Color(0xFFE2DDCF) to Color(0xFFFFFDF6)
+    DesignStyle.Dials -> if (dark) Color(0xFF0B0D0E) to Color(0xFF2A2E30) else Color(0xFFC9C5B8) to Color(0xFFF1EDE3)
+    DesignStyle.Phosphor -> a.panel to app.sereno.weather.design.lerpColor(a.panel, a.panelInk, 0.24f)
+}
+
+/** Recolours the grey basemap: its water tone becomes ours, its land tone becomes ours. */
+private fun tint(a: Atmosphere, dark: Boolean): ColorFilter {
+    val (water, land) = mapTones(a, dark)
+    val low = if (dark) 35f else 208f
+    val high = if (dark) 65f else 239f
+    fun row(from: Float, to: Float): FloatArray {
+        val gain = (to - from) * 255f / (high - low)
+        val third = gain / 3f
+        return floatArrayOf(third, third, third, 0f, from * 255f - gain * low)
+    }
+    return ColorFilter.colorMatrix(ColorMatrix(row(water.red, land.red) + row(water.green, land.green) + row(water.blue, land.blue) + floatArrayOf(0f, 0f, 0f, 1f, 0f)))
+}
+
+private fun DrawScope.drawTiles(source: TileSource, camera: MapCamera, level: Int, filter: ColorFilter? = null, alpha: Float = 1f, sharp: Boolean = false, held: Boolean = false) {
+    val side = tileScreenSize(camera, level)
+    val visible = visibleTiles(camera, size.width, size.height, level)
+    if (!held) source.visible = visible.mapTo(HashSet()) { it.first }
+    if (sharp) {
+        // Coarser tiles already in memory stand in while the sharp ones load.
+        for (back in 3 downTo 1) if (level - back >= 2) {
+            val big = tileScreenSize(camera, level - back)
+            visibleTiles(camera, size.width, size.height, level - back).forEach { (key, at) -> source.peek(key)?.let { put(it, at, big, filter, alpha) } }
+        }
+    }
+    visible.forEach { (key, at) -> (if (held) source.peek(key) else source.tile(key))?.let { put(it, at, side, filter, alpha) } }
+}
+
+private fun DrawScope.put(image: ImageBitmap, at: Offset, side: Float, filter: ColorFilter?, alpha: Float) {
+    val x = at.x.roundToInt()
+    val y = at.y.roundToInt()
+    drawImage(
+        image, dstOffset = IntOffset(x, y), dstSize = IntSize((at.x + side).roundToInt() - x, (at.y + side).roundToInt() - y),
+        filterQuality = FilterQuality.Medium, colorFilter = filter, alpha = alpha,
+    )
+}
+
+private fun DrawScope.drawOver(image: ImageBitmap, bounds: GeoBounds, camera: MapCamera, quality: FilterQuality) {
+    val a = camera.project(Coordinates(bounds.north, bounds.west), size.width, size.height)
+    val b = camera.project(Coordinates(bounds.south, bounds.east), size.width, size.height)
+    if (b.x - a.x < 1 || b.y - a.y < 1) return
+    drawImage(
+        image, dstOffset = IntOffset(a.x.roundToInt(), a.y.roundToInt()),
+        dstSize = IntSize((b.x - a.x).roundToInt(), (b.y - a.y).roundToInt()), filterQuality = quality,
+    )
+}
+
+/** An opaque plate holding the map's controls, in the current language's material. */
+@Composable
+private fun Modifier.plate(seed: Int): Modifier {
+    val a = Sereno.atmosphere
+    return drawWithCache {
+        val sheet = if (a.style == DesignStyle.Papercut) handCut(size, density, seed + 70, 1.6f) else null
+        onDrawBehind {
+            val d = density
+            when (a.style) {
+                DesignStyle.Papercut -> cut(sheet!!, a.panel, 6f)
+                DesignStyle.Poster -> { drawRect(a.skyMid); drawRect(a.ink, style = Stroke(3 * d)) }
+                DesignStyle.Phosphor -> { drawRect(a.skyMid); drawRect(a.ink, style = Stroke(1.5f * d)) }
+                else -> {
+                    val r = CornerRadius((if (a.style == DesignStyle.Sky) 24 else 8) * d)
+                    for (i in 1..4) drawRoundRect(Color.Black, Offset(0f, i * 1.5f * d), size, r, alpha = 0.05f)
+                    drawRoundRect(a.panel, cornerRadius = r)
+                    if (a.style == DesignStyle.Dials) drawRoundRect(a.ink, cornerRadius = r, alpha = 0.25f, style = Stroke(d))
                 }
             }
-
-            Spacer(Modifier.height(Space.md))
-            SText(
-                text = "${tileSource.attribution} · ${copy.t("campo previsto da Open-Meteo", "forecast field by Open-Meteo")}",
-                style = Sereno.type.caption,
-                emphasis = Emphasis.quaternary,
-                maxLines = 1,
-            )
         }
     }
 }
 
-/**
- * Latitude and longitude lines for the visible area.
- *
- * Spacing steps with zoom so the grid stays roughly the same density on screen
- * — a fixed interval would be a single line at world view and a solid wash when
- * zoomed into a town.
- */
-private fun DrawScope.drawGraticule(
-    camera: MapCamera,
-    width: Float,
-    height: Float,
-    color: Color,
-) {
-    val bounds = camera.bounds(width, height)
-    val step = when {
-        camera.zoom <= 4 -> 10.0
-        camera.zoom <= 6 -> 5.0
-        camera.zoom <= 8 -> 2.0
-        camera.zoom <= 9.5 -> 1.0
-        else -> 0.5
-    }
-
-    var latitude = kotlin.math.floor(bounds.south / step) * step
-    while (latitude <= bounds.north) {
-        val y = camera.project(Coordinates(latitude, bounds.west), width, height).y
-        if (y in 0f..height) {
-            drawLine(color, Offset(0f, y), Offset(width, y), strokeWidth = 1f)
-        }
-        latitude += step
-    }
-
-    var longitude = kotlin.math.floor(bounds.west / step) * step
-    while (longitude <= bounds.east) {
-        val x = camera.project(Coordinates(bounds.south, longitude), width, height).x
-        if (x in 0f..width) {
-            drawLine(color, Offset(x, 0f), Offset(x, height), strokeWidth = 1f)
-        }
-        longitude += step
-    }
+private fun layerName(layer: MapLayer, copy: Copy) = when (layer) {
+    MapLayer.Radar -> "Radar"
+    MapLayer.Satellite -> copy.t("Satellite", "Satellite")
+    MapLayer.Lightning -> copy.t("Fulmini", "Lightning")
+    MapLayer.Forecast -> copy.t("Futuro", "Ahead")
 }
 
-private fun metricLabel(metric: FieldMetric, copy: Copy): String = when (metric) {
+private fun metricName(metric: FieldMetric, copy: Copy) = when (metric) {
     FieldMetric.Precipitation -> copy.t("Pioggia", "Rain")
     FieldMetric.Cloud -> copy.t("Nuvole", "Cloud")
     FieldMetric.Wind -> copy.t("Raffiche", "Gusts")
 }
 
-private fun radarNote(status: RadarStatus?, copy: Copy, formatter: Formatter): String = when (status) {
-    is RadarStatus.Available -> copy.t(
-        "Radar DPC disponibile · ${formatter.time(status.latestEpoch)}",
-        "DPC radar available · ${formatter.time(status.latestEpoch)}",
-    )
-    is RadarStatus.OutOfCoverage -> copy.t(
-        "Campo previsto dai modelli",
-        "Model forecast field",
-    )
-    is RadarStatus.Unavailable, null -> copy.t(
-        "Campo previsto dai modelli",
-        "Model forecast field",
-    )
-}
-
-/**
- * The timeline.
- *
- * A row of hour ticks with the current position marked and "now" called out.
- * Drawn rather than assembled from widgets because at 24 ticks it needs to be
- * one continuous object the finger can sweep along, not twenty-four targets.
- */
 @Composable
-private fun Timeline(
-    hourCount: Int,
-    index: Int,
-    nowIndex: Int?,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val atmosphere = Sereno.atmosphere
-    // With nothing to scrub, reserve no space at all: an empty 26dp box pushed
-    // the status text off-centre against the play button beside it.
-    if (hourCount <= 1) return
-
+private fun Timeline(count: Int, index: Int, onSelect: (Int) -> Unit) {
+    val a = Sereno.atmosphere
     Canvas(
-        modifier
-            .fillMaxWidth()
-            .height(26.dp)
-            .pointerInput(hourCount) {
-                detectTapGestures { offset ->
-                    val step = size.width / hourCount.toFloat()
-                    onSelect((offset.x / step).toInt().coerceIn(0, hourCount - 1))
-                }
-            }
-            .pointerInput(hourCount) {
-                // Sweeping along the timeline scrubs it; this is the gesture
-                // people reach for before they think to tap a specific tick.
-                detectDragGestures { change, _ ->
-                    val step = size.width / hourCount.toFloat()
-                    onSelect((change.position.x / step).toInt().coerceIn(0, hourCount - 1))
-                }
-            },
+        Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 6.dp)
+            .pointerInput(count) { detectTapGestures { onSelect((it.x / size.width * count).toInt().coerceIn(0, count - 1)) } }
+            .pointerInput(count) { detectHorizontalDragGestures { change, _ -> change.consume(); onSelect((change.position.x / size.width * count).toInt().coerceIn(0, count - 1)) } },
     ) {
-        val step = size.width / hourCount.toFloat()
-        val midY = size.height / 2f
-
-        repeat(hourCount) { hour ->
-            val x = step * (hour + 0.5f)
-            val isNow = hour == nowIndex
-            val selected = hour == index
-            val height = when {
-                selected -> size.height * 0.72f
-                isNow -> size.height * 0.5f
-                hour % 6 == 0 -> size.height * 0.42f
-                else -> size.height * 0.24f
-            }
-            drawLine(
-                color = when {
-                    selected -> atmosphere.accent
-                    isNow -> atmosphere.ink(Emphasis.secondary)
-                    else -> atmosphere.ink(Emphasis.quaternary)
-                },
-                start = Offset(x, midY - height / 2f),
-                end = Offset(x, midY + height / 2f),
-                strokeWidth = if (selected) 2.4.dp.toPx() else 1.4.dp.toPx(),
-                cap = StrokeCap.Round,
+        val step = size.width / count
+        for (i in 0 until count) {
+            val x = step * (i + 0.5f)
+            val on = i == index
+            val h = size.height * if (on) 0.8f else if (i < index) 0.42f else 0.3f
+            val w = (if (on) 4.5f else 3f) * density
+            drawRoundRect(
+                if (on) a.accent else a.ink, Offset(x - w / 2, (size.height - h) / 2), Size(w, h),
+                if (a.style == DesignStyle.Poster || a.style == DesignStyle.Phosphor) CornerRadius.Zero else CornerRadius(w / 2), alpha = if (on) 1f else if (i < index) 0.6f else 0.3f,
             )
         }
     }
 }
 
-/** The colour scale, with its real units. */
 @Composable
-private fun FieldLegend(metric: FieldMetric, formatter: Formatter, copy: Copy) {
-    val stops = remember(metric) { FieldPalette.legend(metric) }
-    val unit = when (metric) {
-        FieldMetric.Precipitation -> "mm/h"
-        FieldMetric.Cloud -> "%"
-        FieldMetric.Wind -> "km/h"
-    }
-
-    Column(Modifier.fillMaxWidth()) {
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height(5.dp)
-                .clearAndSetSemantics { },
-        ) {
-            val step = size.width / stops.size
-            stops.forEachIndexed { index, (_, color) ->
-                drawRect(
-                    color = Color(color),
-                    topLeft = Offset(step * index, 0f),
-                    size = Size(step, size.height),
-                )
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth()) {
-            stops.forEach { (value, _) ->
-                Box(Modifier.weight(1f)) {
-                    SText(
-                        text = if (value < 1f) "%.1f".format(value) else value.roundToInt().toString(),
-                        style = Sereno.type.tick,
-                        emphasis = Emphasis.tertiary,
-                    )
+private fun Legend(metric: FieldMetric, colour: (Float) -> Int) {
+    val a = Sereno.atmosphere
+    val stops = remember(metric) { FieldPalette.legend(metric).map { it.first } }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        stops.forEach { v ->
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.width(13.dp).height(13.dp)) {
+                    // Shown over the land tone, as it appears on the map.
+                    drawRect(mapTones(a, a.dark).second)
+                    drawRect(Color(colour(v)))
+                    drawRect(a.ink, style = Stroke(density), alpha = 0.4f)
                 }
+                Spacer(Modifier.width(4.dp))
+                SText(if (v < 1f) "%.1f".format(v) else v.roundToInt().toString(), style = Sereno.type.tick, maxLines = 1)
             }
-            SText(unit, style = Sereno.type.tick, emphasis = Emphasis.quaternary)
         }
+        SText(when (metric) { FieldMetric.Precipitation -> "mm/h"; FieldMetric.Cloud -> "%"; FieldMetric.Wind -> "km/h" }, style = Sereno.type.tick, emphasis = 0.6f)
     }
 }

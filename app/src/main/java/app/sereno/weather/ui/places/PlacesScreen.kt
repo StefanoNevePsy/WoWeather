@@ -28,29 +28,39 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import app.sereno.weather.design.DesignStyle
 import app.sereno.weather.design.Emphasis
-import app.sereno.weather.design.GapSection
 import app.sereno.weather.design.Glyph
 import app.sereno.weather.design.Pressable
-import app.sereno.weather.design.Radius
 import app.sereno.weather.design.SGlyph
 import app.sereno.weather.design.SText
-import app.sereno.weather.design.SectionLabel
 import app.sereno.weather.design.Sereno
 import app.sereno.weather.design.Skeleton
 import app.sereno.weather.design.Space
-import app.sereno.weather.design.Stroke
 import app.sereno.weather.design.Touch
 import app.sereno.weather.design.WeatherGlyph
+import app.sereno.weather.ui.components.IconAction
+import app.sereno.weather.ui.components.MessageState
+import app.sereno.weather.ui.components.ScreenHeader
+import app.sereno.weather.ui.skin.Page
+import app.sereno.weather.ui.skin.Rule
+import app.sereno.weather.ui.skin.Section
 import app.sereno.weather.domain.model.Place
 import app.sereno.weather.i18n.Copy
 import app.sereno.weather.ui.AppState
 import app.sereno.weather.ui.Formatter
 import app.sereno.weather.ui.LocationPermissionState
-import app.sereno.weather.ui.components.IconAction
-import app.sereno.weather.ui.components.MessageState
-import app.sereno.weather.ui.components.ScreenHeader
-import app.sereno.weather.ui.components.SectionRule
 
 /**
  * Places: search, saved list, and the GPS entry.
@@ -69,6 +79,7 @@ fun PlacesScreen(
     onSelect: (String) -> Unit,
     onAdd: (Place) -> Unit,
     onRemove: (String) -> Unit,
+    onMove: (Int, Int) -> Unit,
     onRequestLocation: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -76,36 +87,13 @@ fun PlacesScreen(
     val scrollState = rememberScrollState()
     val keyboard = LocalSoftwareKeyboardController.current
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .verticalScroll(scrollState)
-            .padding(horizontal = Space.pageMargin),
-    ) {
-        Spacer(Modifier.height(Space.sm))
-        ScreenHeader(
-            title = copy.places,
-            actions = { IconAction(Glyph.Close, copy.close, onClose) },
-        )
-
-        Spacer(Modifier.height(Space.xl))
-        SearchField(
-            query = state.searchQuery,
-            placeholder = copy.searchPlaceholder,
-            onQueryChange = onSearch,
-            onSubmit = { keyboard?.hide() },
-        )
-
-        if (state.searchQuery.isNotBlank()) {
-            Spacer(Modifier.height(Space.xl))
-            SearchResults(state, copy, onAdd)
-        } else {
-            Spacer(Modifier.height(Space.sectionGap))
-            SavedPlaces(state, formatter, copy, onSelect, onRemove, onRequestLocation)
+    Page(scrollState, modifier, header = { ScreenHeader(copy.places, actions = { IconAction(Glyph.Close, copy.close, onClose) }) }) {
+        Section(null) {
+            SearchField(state.searchQuery, copy.searchPlaceholder, onSearch, { keyboard?.hide() })
+            Spacer(Modifier.height(6.dp))
         }
-
-        Spacer(Modifier.height(Space.railClearance))
+        if (state.searchQuery.isNotBlank()) Section(copy.t("Risultati", "Results")) { SearchResults(state, copy, onAdd) }
+        else SavedPlaces(state, formatter, copy, onSelect, onRemove, onMove, onRequestLocation)
     }
 }
 
@@ -131,9 +119,15 @@ private fun SearchField(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = Touch.min)
-            .clip(RoundedCornerShape(Radius.chip))
-            .background(atmosphere.ink(0.05f))
-            .border(Stroke.hairline, atmosphere.ink(Emphasis.hairline), RoundedCornerShape(Radius.chip))
+            .drawBehind {
+                val d = density
+                when (atmosphere.style) {
+                    DesignStyle.Sky -> drawRoundRect(atmosphere.ink, cornerRadius = CornerRadius(size.height / 2), alpha = 0.08f)
+                    DesignStyle.Papercut -> drawRoundRect(atmosphere.ink, cornerRadius = CornerRadius(6 * d), alpha = 0.09f)
+                    DesignStyle.Dials -> drawRoundRect(Color.Black, cornerRadius = CornerRadius(6 * d), alpha = 0.22f)
+                    else -> drawRect(atmosphere.ink, style = Stroke(2 * d))
+                }
+            }
             .padding(horizontal = Space.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -184,11 +178,8 @@ private fun SearchResults(state: AppState, copy: Copy, onAdd: (Place) -> Unit) {
     }
 
     val alreadySaved = state.places.map { it.id }.toSet()
-    SectionLabel(copy.t("Risultati", "Results"))
-    Spacer(Modifier.height(Space.sm))
-
     state.searchResults.forEachIndexed { index, place ->
-        if (index > 0) SectionRule()
+        if (index > 0) Rule()
         val saved = place.id in alreadySaved
         Pressable(
             onClick = { if (!saved) onAdd(place) },
@@ -219,129 +210,68 @@ private fun SearchResults(state: AppState, copy: Copy, onAdd: (Place) -> Unit) {
 
 @Composable
 private fun SavedPlaces(
-    state: AppState,
-    formatter: Formatter,
-    copy: Copy,
-    onSelect: (String) -> Unit,
-    onRemove: (String) -> Unit,
-    onRequestLocation: () -> Unit,
+    state: AppState, formatter: Formatter, copy: Copy,
+    onSelect: (String) -> Unit, onRemove: (String) -> Unit, onMove: (Int, Int) -> Unit, onRequestLocation: () -> Unit,
 ) {
-    val current = state.currentLocationPlace
-
-    if (current != null) {
-        SectionLabel(copy.t("Posizione", "Location"))
-        Spacer(Modifier.height(Space.sm))
-        PlaceRow(
-            place = current,
-            state = state,
-            formatter = formatter,
-            copy = copy,
-            selected = state.selectedPlaceId == current.id,
-            onSelect = onSelect,
-            onRemove = null,
-        )
-        GapSection()
-    } else if (state.locationState == LocationPermissionState.Denied ||
-        state.locationState == LocationPermissionState.Disabled
+    val here = state.currentLocationPlace
+    Section(copy.t("Posizione", "Location")) {
+        if (here != null) PlaceRow(here, state, formatter, copy, onSelect)
+        else MessageState(copy.locationDeniedTitle, copy.locationDeniedBody, glyph = Glyph.Locate, actionLabel = copy.useCurrentLocation, onAction = onRequestLocation)
+    }
+    var editing by remember { mutableStateOf(false) }
+    Section(
+        copy.t("Salvati", "Saved"),
+        trailing = {
+            if (state.places.isNotEmpty()) Pressable({ editing = !editing }, contentAlignment = Alignment.CenterEnd, modifier = Modifier.heightIn(min = 32.dp)) {
+                SText(if (editing) copy.done else copy.t("Modifica", "Edit"), style = Sereno.type.bodyStrong, color = Sereno.atmosphere.accent)
+            }
+        },
     ) {
-        MessageState(
-            title = copy.locationDeniedTitle,
-            body = copy.locationDeniedBody,
-            glyph = Glyph.Pin,
-            actionLabel = copy.enableLocation,
-            onAction = onRequestLocation,
-        )
-        GapSection()
-    }
-
-    SectionLabel(copy.t("Salvati", "Saved"))
-    Spacer(Modifier.height(Space.sm))
-
-    if (state.places.isEmpty()) {
-        MessageState(
-            title = copy.noPlacesTitle,
-            body = copy.noPlacesBody,
-            glyph = Glyph.Search,
-        )
-        return
-    }
-
-    state.places.forEachIndexed { index, place ->
-        if (index > 0) SectionRule()
-        PlaceRow(
-            place = place,
-            state = state,
-            formatter = formatter,
-            copy = copy,
-            selected = state.selectedPlaceId == place.id,
-            onSelect = onSelect,
-            onRemove = onRemove,
-        )
+        if (state.places.isEmpty()) MessageState(copy.noPlacesTitle, copy.noPlacesBody, glyph = Glyph.Search)
+        state.places.forEachIndexed { i, place ->
+            // Keyed, so a row that changes position travels there.
+            key(place.id) {
+                if (i > 0) Rule()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { PlaceRow(place, state, formatter, copy, onSelect) }
+                    AnimatedVisibility(editing) {
+                        Row {
+                            if (i > 0) IconAction(Glyph.ChevronDown, copy.t("Sposta su ${place.name}", "Move ${place.name} up"), { onMove(i, i - 1) }, Modifier.rotate(180f))
+                            if (i < state.places.lastIndex) IconAction(Glyph.ChevronDown, copy.t("Sposta giù ${place.name}", "Move ${place.name} down"), { onMove(i, i + 1) })
+                            IconAction(Glyph.Close, "${copy.remove} ${place.name}", { onRemove(place.id) })
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun PlaceRow(
-    place: Place,
-    state: AppState,
-    formatter: Formatter,
-    copy: Copy,
-    selected: Boolean,
-    onSelect: (String) -> Unit,
-    onRemove: ((String) -> Unit)?,
-) {
+private fun PlaceRow(place: Place, state: AppState, formatter: Formatter, copy: Copy, onSelect: (String) -> Unit) {
     val summary = state.placeSummaries[place.id]
-    val current = summary?.current
-    val hour = summary?.hours?.firstOrNull()
-    val temperature = current?.temperature ?: hour?.temperature
-    val code = current?.weatherCode ?: hour?.weatherCode
-
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .semantics { contentDescription = place.name },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Pressable(
-            onClick = { onSelect(place.id) },
-            modifier = Modifier.weight(1f),
-            pressScale = 0.995f,
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (place.isCurrentLocation) {
-                    SGlyph(Glyph.Pin, size = 14.dp, emphasis = Emphasis.tertiary)
-                    Spacer(Modifier.width(Space.sm))
-                }
-                Column(Modifier.weight(1f)) {
-                    SText(
-                        text = place.name,
-                        style = if (selected) Sereno.type.bodyStrong else Sereno.type.body,
-                        maxLines = 1,
-                    )
-                    place.subtitle?.let {
-                        SText(it, style = Sereno.type.caption, emphasis = Emphasis.tertiary, maxLines = 1)
-                    }
-                }
-                if (code != null) {
-                    WeatherGlyph(code = code, isDay = current?.isDay ?: true, size = 21.dp)
-                    Spacer(Modifier.width(Space.md))
+    val now = System.currentTimeMillis() / 1000
+    // The cached forecast has an hour for right now even when the reading that
+    // came with it is old.
+    val hour = summary?.hours?.lastOrNull { it.epochSeconds <= now }
+    val current = summary?.current?.takeIf { now - it.epochSeconds < 5400 }
+    val today = summary?.today(now)
+    val chosen = state.selectedPlace?.id == place.id
+    Pressable({ onSelect(place.id) }, Modifier.fillMaxWidth(), pressScale = 0.99f, onClickLabel = place.name) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
+            WeatherGlyph(current?.weatherCode ?: hour?.weatherCode, current?.isDay ?: hour?.isDay ?: true, size = 42.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SText(place.name, Modifier.weight(1f, fill = false), style = Sereno.type.bodyStrong, color = if (chosen) Sereno.atmosphere.accent else Color.Unspecified, maxLines = 1)
+                    if (chosen) { Spacer(Modifier.width(6.dp)); SGlyph(Glyph.Check, size = 16.dp, tint = Sereno.atmosphere.accent, emphasis = 1f) }
                 }
                 SText(
-                    text = formatter.temperature(temperature),
-                    style = Sereno.type.data,
-                    emphasis = if (temperature == null) Emphasis.quaternary else Emphasis.primary,
+                    if (today != null) "${copy.high} ${formatter.temperature(today.temperatureMax)}  ${copy.low} ${formatter.temperature(today.temperatureMin)}" else place.subtitle.orEmpty(),
+                    style = Sereno.type.caption, emphasis = 0.6f, maxLines = 1,
                 )
             }
-        }
-        if (onRemove != null) {
-            Spacer(Modifier.width(Space.sm))
-            IconAction(
-                glyph = Glyph.Close,
-                contentDescription = "${copy.remove} ${place.name}",
-                onClick = { onRemove(place.id) },
-                emphasis = Emphasis.quaternary,
-            )
+            SText(formatter.temperature(current?.temperature ?: hour?.temperature), style = Sereno.type.dataLarge, maxLines = 1)
         }
     }
 }

@@ -1,16 +1,15 @@
 package app.sereno.weather.ui.daydetail
 
-import androidx.compose.foundation.Canvas
+import app.sereno.weather.design.DesignStyle
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,49 +17,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import app.sereno.weather.design.Emphasis
-import app.sereno.weather.design.GapRow
-import app.sereno.weather.design.GapSection
 import app.sereno.weather.design.Glyph
 import app.sereno.weather.design.SText
-import app.sereno.weather.design.SectionLabel
 import app.sereno.weather.design.Sereno
-import app.sereno.weather.design.Space
 import app.sereno.weather.design.WeatherGlyph
-import app.sereno.weather.domain.model.BlendedHour
+import app.sereno.weather.domain.model.EnsembleDay
 import app.sereno.weather.domain.model.ForecastBundle
 import app.sereno.weather.domain.model.WeatherCodes
 import app.sereno.weather.domain.story.Narrator
 import app.sereno.weather.i18n.Copy
 import app.sereno.weather.ui.Formatter
-import app.sereno.weather.ui.chart.HourlyRibbon
-import app.sereno.weather.ui.components.ConditionRow
+import app.sereno.weather.ui.chart.HourlyChart
 import app.sereno.weather.ui.components.ConfidenceMeter
 import app.sereno.weather.ui.components.IconAction
 import app.sereno.weather.ui.components.MessageState
-import app.sereno.weather.ui.components.SectionRule
-import app.sereno.weather.ui.components.UvMark
-import app.sereno.weather.ui.components.WindArrow
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import app.sereno.weather.ui.components.ScreenHeader
+import app.sereno.weather.ui.skin.Condition
+import app.sereno.weather.ui.skin.Conditions
+import app.sereno.weather.ui.skin.Face
+import app.sereno.weather.ui.skin.Page
+import app.sereno.weather.ui.skin.Reading
+import app.sereno.weather.ui.skin.RollingNumber
+import app.sereno.weather.ui.skin.Section
+import app.sereno.weather.ui.skin.pageMargin
+import kotlin.math.abs
 
-/**
- * One day, in full.
- *
- * Reached by tapping a row in the daily list. It reuses the hourly ribbon
- * rather than introducing a second chart language, scoped to that day's own
- * 24 hours — which is also why the ribbon was written to take an arbitrary
- * window rather than always starting from now.
- */
+/** One day, in full. */
 @Composable
 fun DayDetailScreen(
     bundle: ForecastBundle?,
@@ -71,276 +54,100 @@ fun DayDetailScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scrollState = rememberScrollState()
     val day = bundle?.days?.firstOrNull { it.epochSeconds == dayEpoch }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .verticalScroll(scrollState)
-            .padding(horizontal = Space.pageMargin),
-    ) {
-        Spacer(Modifier.height(Space.sm))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                SText(
-                    text = formatter.dayLabel(dayEpoch, nowEpoch),
-                    style = Sereno.type.title,
-                )
-                SText(
-                    text = formatter.dayMonth(dayEpoch),
-                    style = Sereno.type.caption,
-                    emphasis = Emphasis.tertiary,
-                )
-            }
-            IconAction(Glyph.Close, copy.close, onClose)
-        }
-
-        if (bundle == null || day == null) {
-            MessageState(
-                title = copy.errorTitle,
-                body = copy.errorBody,
-                glyph = Glyph.Info,
-            )
-            return@Column
-        }
-
-        val dayHours = remember(bundle, dayEpoch) {
-            bundle.hours.filter { it.epochSeconds in dayEpoch until (dayEpoch + 24 * 3600) }
-        }
-
-        Spacer(Modifier.height(Space.blockGap))
-
-        // Hero: the day's range, with its condition.
-        Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                SText(
-                    text = formatter.temperature(day.temperatureMax),
-                    style = Sereno.type.displaySmall,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(2.dp))
-                SText(
-                    text = "${copy.low} ${formatter.temperature(day.temperatureMin)}",
-                    style = Sereno.type.data,
-                    emphasis = Emphasis.tertiary,
-                )
-                Spacer(Modifier.height(Space.sm))
-                SText(
-                    text = copy.conditionName(
-                        WeatherCodes.condition(day.weatherCode),
-                        WeatherCodes.intensity(day.weatherCode),
-                    ),
-                    style = Sereno.type.headline,
-                    emphasis = Emphasis.secondary,
-                )
-            }
-            WeatherGlyph(
-                code = day.weatherCode,
-                isDay = true,
-                size = 52.dp,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        }
-
-        val narrative = remember(dayHours) {
-            Narrator.dayNarrative(dayHours, bundle.utcOffsetSeconds, copy)
-        }
-        if (narrative != null) {
-            GapRow()
-            SText(narrative, style = Sereno.type.narrative, emphasis = Emphasis.secondary)
-        }
-
-        if (dayHours.size >= 2) {
-            GapSection()
-            HourlyDetail(dayHours, bundle, formatter, copy, day.sunriseEpoch, day.sunsetEpoch)
-        }
-
-        if (day.sunriseEpoch != null && day.sunsetEpoch != null) {
-            GapSection()
-            SectionLabel(copy.t("Luce", "Daylight"))
-            Spacer(Modifier.height(Space.lg))
-            DaylightArc(
-                sunrise = day.sunriseEpoch,
-                sunset = day.sunsetEpoch,
-                nowEpoch = nowEpoch,
-                formatter = formatter,
-                copy = copy,
-            )
-        }
-
-        GapSection()
-        SectionLabel(copy.t("Dettagli", "Details"))
-        Spacer(Modifier.height(Space.sm))
-
-        ConditionRow(
-            copy.precipitation,
-            formatter.precipitation(day.precipitationSum),
-            detail = day.precipitationProbabilityMax?.let { "${formatter.percent(it)} ${copy.probability.lowercase()}" },
-        )
-        SectionRule()
-        ConditionRow(
-            copy.wind,
-            formatter.speed(day.windSpeedMax),
-            detail = formatter.windDirection(day.windDirectionDominant),
-            mark = { WindArrow(day.windDirectionDominant) },
-        )
-        SectionRule()
-        ConditionRow(copy.gusts, formatter.speed(day.windGustMax))
-        SectionRule()
-        ConditionRow(
-            copy.uvIndex,
-            formatter.uv(day.uvIndexMax),
-            detail = formatter.uvDescription(day.uvIndexMax),
-            mark = { UvMark(day.uvIndexMax) },
-        )
-        if ((day.snowfallSum ?: 0.0) > 0.1) {
-            SectionRule()
-            ConditionRow(copy.snow, "${formatter.precipitation(day.snowfallSum, withUnit = false)} cm")
-        }
-        SectionRule()
-        ConditionRow(
-            copy.humidity,
-            formatter.percent(dayHours.mapNotNull { it.humidity }.averageOrNull()),
-        )
-        SectionRule()
-        ConditionRow(
-            copy.cloudCover,
-            formatter.percent(dayHours.mapNotNull { it.cloudCover }.averageOrNull()),
-        )
-
-        GapSection()
-        ConfidenceMeter(
-            confidence = day.confidence,
-            copy = copy,
-            explanation = copy.t(
-                "Calcolata sull'accordo tra ${day.contributors.size} modelli per questa giornata.",
-                "Computed from the agreement of ${day.contributors.size} models for this day.",
-            ),
-        )
-
-        Spacer(Modifier.height(Space.railClearance))
+    val header: @Composable () -> Unit = {
+        ScreenHeader(formatter.dayLabel(dayEpoch, nowEpoch), subtitle = formatter.dayMonth(dayEpoch), actions = { IconAction(Glyph.Close, copy.close, onClose) })
     }
-}
-
-@Composable
-private fun HourlyDetail(
-    dayHours: List<BlendedHour>,
-    bundle: ForecastBundle,
-    formatter: Formatter,
-    copy: Copy,
-    sunrise: Long?,
-    sunset: Long?,
-) {
-    var scrubbed by remember { mutableStateOf<BlendedHour?>(null) }
-    val heading = scrubbed?.let {
-        "${formatter.time(it.epochSeconds)}  ·  ${formatter.temperature(it.temperature)}"
-    } ?: copy.t("Ora per ora", "Hour by hour")
-
-    SectionLabel(heading)
-    Spacer(Modifier.height(Space.md))
-    HourlyRibbon(
-        hours = dayHours,
-        nowEpoch = dayHours.first().epochSeconds,
-        formatter = formatter,
-        sunriseEpoch = sunrise,
-        sunsetEpoch = sunset,
-        onSelectionChange = { scrubbed = it },
-    )
-}
-
-/**
- * The daylight arc.
- *
- * A half-ellipse from sunrise to sunset with the sun's current position on it.
- * It conveys the length of the day and how far through it you are in one shape,
- * which two timestamps in a table do not.
- */
-@Composable
-private fun DaylightArc(
-    sunrise: Long,
-    sunset: Long,
-    nowEpoch: Long,
-    formatter: Formatter,
-    copy: Copy,
-    modifier: Modifier = Modifier,
-) {
-    val atmosphere = Sereno.atmosphere
-    val fraction = ((nowEpoch - sunrise).toDouble() / (sunset - sunrise).toDouble())
-        .coerceIn(0.0, 1.0).toFloat()
-    val duringDay = nowEpoch in sunrise..sunset
-
-    Column(modifier.fillMaxWidth()) {
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height(76.dp)
-                .clearAndSetSemantics { },
-        ) {
-            val inset = 10.dp.toPx()
-            val baseline = size.height - 14.dp.toPx()
-            // The ellipse is sized from the canvas *height*, not its width.
-            // Deriving the rise from the width made the arc taller than the
-            // space allotted to it, and it drew over the section above.
-            val rise = baseline - 6.dp.toPx()
-            val arcRect = Rect(
-                left = inset,
-                top = baseline - rise,
-                right = size.width - inset,
-                bottom = baseline + rise,
+    if (bundle == null || day == null) {
+        Page(rememberScrollState(), modifier, header = header) { Section(null) { MessageState(copy.errorTitle, copy.errorBody, glyph = Glyph.Info) } }
+        return
+    }
+    val hours = remember(bundle, dayEpoch) { bundle.hours.filter { it.epochSeconds in dayEpoch until dayEpoch + 86_400 } }
+    val story = remember(hours) { Narrator.dayNarrative(hours, bundle.utcOffsetSeconds, copy) }
+    Page(
+        rememberScrollState(), modifier, header = header,
+        hero = {
+            // On a poster the numbers would sit on the pattern, so here the sheet stays blank.
+            val blank = if (Sereno.style == DesignStyle.Poster) Modifier.background(Sereno.atmosphere.skyMid) else Modifier
+            Row(blank.fillMaxWidth().padding(horizontal = pageMargin).padding(top = 14.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    RollingNumber(formatter.temperature(day.temperatureMax), Sereno.type.displaySmall)
+                    SText("${copy.low} ${formatter.temperature(day.temperatureMin)}", style = Sereno.type.data)
+                    Spacer(Modifier.height(6.dp))
+                    SText(copy.conditionName(WeatherCodes.condition(day.weatherCode), WeatherCodes.intensity(day.weatherCode)), style = Sereno.type.headline)
+                }
+                WeatherGlyph(day.weatherCode, true, size = 116.dp)
+            }
+        },
+    ) {
+        if (hours.size >= 2) Section(copy.t("Ora per ora", "Hour by hour")) {
+            var selected by remember(hours) { mutableStateOf<Int?>(null) }
+            val hour = selected?.let(hours::getOrNull)
+            SText(
+                if (hour == null) story ?: " "
+                else "${formatter.time(hour.epochSeconds)}  ${formatter.temperature(hour.temperature)}, ${copy.conditionName(WeatherCodes.condition(hour.weatherCode))}, ${formatter.precipitation(hour.precipitation)}",
+                style = Sereno.type.body,
             )
-
-            val arc = Path().apply { arcTo(arcRect, 180f, 180f, true) }
-            drawPath(
-                arc,
-                color = atmosphere.ink(Emphasis.hairline),
-                style = Stroke(
-                    width = 1.4.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f)),
+            Spacer(Modifier.height(14.dp))
+            HourlyChart(hours, nowEpoch, formatter, selected, { selected = it }, description = story.orEmpty())
+        }
+        bundle.ensemble.firstOrNull { abs(it.epochSeconds - dayEpoch) < 43_200 }?.let { Scenarios(it, formatter, copy) }
+        Section(copy.t("Dettagli", "Details")) {
+            val uv = day.uvIndexMax
+            val data = Sereno.data
+            fun split(text: String) = text.substringBefore(' ') to text.substringAfter(' ', "")
+            val (wind, windUnit) = split(formatter.speed(day.windSpeedMax))
+            val humidity = hours.mapNotNull { it.humidity }.takeIf { it.isNotEmpty() }?.average()
+            Conditions(
+                listOfNotNull(
+                    Condition(Reading.Wind, copy.wind, wind, windUnit, "${formatter.windDirection(day.windDirectionDominant)}, ${copy.gusts.lowercase()} ${formatter.speed(day.windGustMax, false)}", day.windSpeedMax, ((day.windSpeedMax ?: 0.0) / 60).toFloat().coerceIn(0f, 1f), day.windDirectionDominant),
+                    Condition(Reading.Humidity, copy.humidity, formatter.percent(humidity).removeSuffix("%"), "%", copy.t("Media", "Average"), humidity, ((humidity ?: 0.0) / 100).toFloat(), face = Face(0f, 100f, 25f, 5, caption = "RH", unit = "%")),
+                    Condition(Reading.Uv, copy.uvIndex, formatter.uv(uv), "", formatter.uvDescription(uv), uv, ((uv ?: 0.0) / 11).toFloat().coerceIn(0f, 1f), face = Face(0f, 12f, 3f, 3, caption = "UV", zones = listOf(Triple(0f, 3f, data.positive), Triple(3f, 6f, data.caution), Triple(6f, 8f, data.warning), Triple(8f, 12f, data.severe)))),
                 ),
             )
-
-            drawLine(
-                color = atmosphere.ink(Emphasis.hairline),
-                start = Offset(0f, baseline),
-                end = Offset(size.width, baseline),
-                strokeWidth = 1f,
-            )
-
-            if (duringDay) {
-                // Parametric point on the same ellipse the arc was drawn from.
-                val angle = PI.toFloat() * (1f + fraction)
-                val cx = arcRect.center.x + cos(angle) * (arcRect.width / 2f)
-                val cy = arcRect.center.y + sin(angle) * (arcRect.height / 2f)
-                drawCircle(atmosphere.accent.copy(alpha = 0.25f), radius = 9.dp.toPx(), center = Offset(cx, cy))
-                drawCircle(atmosphere.accent, radius = 4.dp.toPx(), center = Offset(cx, cy))
-            }
-
-            listOf(arcRect.left, arcRect.right).forEach { x ->
-                drawLine(
-                    color = atmosphere.ink(Emphasis.quaternary),
-                    start = Offset(x, baseline - 4.dp.toPx()),
-                    end = Offset(x, baseline + 4.dp.toPx()),
-                    strokeWidth = 1.4.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
+            Spacer(Modifier.height(16.dp))
+            val snow = if ((day.snowfallSum ?: 0.0) > 0.1) ", ${copy.snow.lowercase()} ${formatter.precipitation(day.snowfallSum, withUnit = false)} cm" else ""
+            SText("${copy.precipitation}: ${formatter.precipitation(day.precipitationSum)}, ${copy.probability.lowercase()} ${formatter.percent(day.precipitationProbabilityMax)}$snow", style = Sereno.type.body)
+            if (day.sunriseEpoch != null && day.sunsetEpoch != null) {
+                val light = day.sunsetEpoch - day.sunriseEpoch
+                SText("${copy.sunrise} ${formatter.time(day.sunriseEpoch)}, ${copy.sunset.lowercase()} ${formatter.time(day.sunsetEpoch)}. ${copy.daylight(light / 3600, light % 3600 / 60)}", style = Sereno.type.body)
             }
         }
-
-        Spacer(Modifier.height(Space.sm))
-        Row(Modifier.fillMaxWidth()) {
-            Column {
-                SText(copy.sunrise.uppercase(), style = Sereno.type.label, emphasis = Emphasis.tertiary)
-                SText(formatter.time(sunrise), style = Sereno.type.data)
-            }
-            Spacer(Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.End) {
-                SText(copy.sunset.uppercase(), style = Sereno.type.label, emphasis = Emphasis.tertiary)
-                SText(formatter.time(sunset), style = Sereno.type.data)
-            }
+        Section(copy.forecastConfidence) {
+            ConfidenceMeter(
+                day.confidence, copy,
+                copy.t("Calcolata sull'accordo tra ${day.contributors.size} modelli per questa giornata.", "Computed from the agreement of ${day.contributors.size} models for this day."), null,
+            )
         }
     }
 }
 
-private fun List<Double>.averageOrNull(): Double? = if (isEmpty()) null else average()
+/** Fifty-one runs of the same model from slightly different starts: how many of them get wet. */
+@Composable
+private fun Scenarios(day: EnsembleDay, f: Formatter, copy: Copy) = Section(copy.t("Scenari", "Scenarios")) {
+    val a = Sereno.atmosphere
+    val data = Sereno.data
+    val reveal = app.sereno.weather.design.LocalReveal.current
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(66.dp)) {
+        val columns = 17
+        val step = size.width / columns
+        val r = (step * 0.36f).coerceAtMost(size.height / 3 * 0.42f)
+        val shown = reveal.value * day.members
+        for (i in 0 until day.members) {
+            val at = androidx.compose.ui.geometry.Offset(step * (i % columns + 0.5f), size.height / 3 * (i / columns + 0.5f))
+            val wet = i < day.wetMembers
+            if (i > shown) continue
+            if (a.style == app.sereno.weather.design.DesignStyle.Poster || a.style == app.sereno.weather.design.DesignStyle.Phosphor) {
+                drawRect(if (wet) a.accent else a.ink, at - androidx.compose.ui.geometry.Offset(r, r), androidx.compose.ui.geometry.Size(r * 2, r * 2), alpha = if (wet) 1f else 0.22f)
+            } else drawCircle(if (wet) data.precip else a.ink, r, at, alpha = if (wet) 1f else 0.16f)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    SText(copy.ensembleWet(day.wetMembers, day.members), style = Sereno.type.bodyStrong)
+    SText(
+        copy.t(
+            "Massima tra ${f.temperature(day.maxP10)} e ${f.temperature(day.maxP90)} in 8 scenari su 10.",
+            "High between ${f.temperature(day.maxP10)} and ${f.temperature(day.maxP90)} in 8 of 10 scenarios.",
+        ), style = Sereno.type.body,
+    )
+}

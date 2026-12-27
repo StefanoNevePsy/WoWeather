@@ -52,15 +52,11 @@ object Narrator {
         if (hours.isEmpty()) return null
 
         val segments = segment(hours, utcOffsetSeconds)
-        val morning = segments[SegmentName.Morning]
-        val afternoon = segments[SegmentName.Afternoon]
-        val evening = segments[SegmentName.Evening]
-
         val clauses = mutableListOf<String>()
 
-        // 1. The opening clause describes the first segment that still lies ahead.
-        val opener = listOfNotNull(morning, afternoon, evening).firstOrNull { !it.isEmpty }
-        if (opener != null) clauses += describeOpening(opener, copy)
+        // 1. The part of the day we are in, or the next one to begin.
+        val opener = segments.firstOrNull() ?: return null
+        clauses += describeOpening(opener, copy)
 
         // 2. A second clause only if something actually *changes*.
         val change = findChange(opener, segments, copy)
@@ -68,7 +64,10 @@ object Narrator {
 
         // 3. Rain window, if one exists and has not already been said.
         val rainWindow = rainWindow(hours, utcOffsetSeconds, copy)
-        if (rainWindow != null && clauses.none { it.contains(rainWindow.second) }) {
+        val alreadyWet = opener.precip >= 0.3 || (change != null && segments.getOrNull(1)?.let { it.precip >= 0.5 } == true)
+        // "~" marks a clause that names no hours: worth saying only when rain
+        // has not come up yet.
+        if (rainWindow != null && (rainWindow.second != "~" || !alreadyWet || clauses.size == 1)) {
             clauses += rainWindow.first
         }
 
@@ -92,8 +91,11 @@ object Narrator {
             SegmentName.Evening -> copy.t("Serata", "Evening")
             SegmentName.Night -> copy.t("Notte", "Night")
         }
-        val sky = skyWord(segment, copy)
-        val temperature = temperatureWord(segment, copy)
+        // "Pomeriggio" is the one masculine part of the day.
+        fun agree(word: String) =
+            if (copy.lang == Lang.It && segment.name == SegmentName.Afternoon && word.endsWith("a")) word.dropLast(1) + "o" else word
+        val sky = agree(skyWord(segment, copy))
+        val temperature = temperatureWord(segment, copy)?.let(::agree)
 
         return if (temperature != null) {
             copy.t("$part $temperature e $sky", "$temperature $part, $sky")
@@ -134,14 +136,11 @@ object Narrator {
      * afternoon" is not worth a clause, and printing it anyway is what makes
      * generated copy feel robotic.
      */
-    private fun findChange(from: Segment?, segments: Map<SegmentName, Segment>, copy: Copy): String? {
-        if (from == null) return null
-        val later = segments.values
-            .filter { it.name.ordinal > from.name.ordinal && !it.isEmpty }
-            .minByOrNull { it.name.ordinal } ?: return null
+    private fun findChange(from: Segment, segments: List<Segment>, copy: Copy): String? {
+        val later = segments.getOrNull(1) ?: return null
 
         val partWhen = when (later.name) {
-            SegmentName.Morning -> copy.t("in mattinata", "in the morning")
+            SegmentName.Morning -> copy.t("domattina", "tomorrow morning")
             SegmentName.Afternoon -> copy.t("nel pomeriggio", "in the afternoon")
             SegmentName.Evening -> copy.t("in serata", "in the evening")
             SegmentName.Night -> copy.t("nella notte", "overnight")
@@ -187,6 +186,10 @@ object Narrator {
         val wet = hours.filter { (it.precipitation ?: 0.0) >= 0.3 }
         if (wet.isEmpty()) return null
 
+        val snowy = wet.count { WeatherCodes.condition(it.weatherCode).isFrozen } * 2 > wet.size
+        val it = if (snowy) "neve" else "pioggia"
+        val en = if (snowy) "snow" else "rain"
+
         val startEpoch = wet.first().epochSeconds
         val endEpoch = wet.last().epochSeconds + 3600
         val spanHours = ((endEpoch - startEpoch) / 3600).toInt()
@@ -195,18 +198,18 @@ object Narrator {
             // thin on exactly the days it matters most.
             val wetFraction = wet.size.toDouble() / hours.size.toDouble()
             return if (wetFraction >= 0.55) {
-                copy.t("pioggia per gran parte della giornata", "rain for much of the day") to "~"
+                copy.t("$it per gran parte della giornata", "$en for much of the day") to "~"
             } else {
-                copy.t("pioggia a tratti", "showers on and off") to "~"
+                copy.t("$it a tratti", "$en on and off") to "~"
             }
         }
 
         val from = localHour(startEpoch)
         val to = localHour(endEpoch)
         val clause = if (spanHours <= 1) {
-            copy.t("pioggia verso le $from", "rain around $from:00")
+            copy.t("$it verso le $from", "$en around $from:00")
         } else {
-            copy.t("pioggia tra le $from e le $to", "rain between $from:00 and $to:00")
+            copy.t("$it tra le $from e le $to", "$en between $from:00 and $to:00")
         }
         return clause to from.toString()
     }
@@ -216,14 +219,28 @@ object Narrator {
         return joined.replaceFirstChar { it.uppercase() } + "."
     }
 
-    private fun segment(hours: List<BlendedHour>, offset: Int): Map<SegmentName, Segment> {
-        fun localHour(epoch: Long): Int = (((epoch + offset) / 3600) % 24).toInt().let { if (it < 0) it + 24 else it }
-        return mapOf(
-            SegmentName.Morning to Segment(SegmentName.Morning, hours.filter { localHour(it.epochSeconds) in 6..11 }),
-            SegmentName.Afternoon to Segment(SegmentName.Afternoon, hours.filter { localHour(it.epochSeconds) in 12..17 }),
-            SegmentName.Evening to Segment(SegmentName.Evening, hours.filter { localHour(it.epochSeconds) in 18..22 }),
-            SegmentName.Night to Segment(SegmentName.Night, hours.filter { localHour(it.epochSeconds) in listOf(23, 0, 1, 2, 3, 4, 5) }),
-        )
+    /**
+     * Splits the hours into parts of the day, in the order they will happen.
+     *
+     * Order matters: the window runs into tomorrow, and grouping by name alone
+     * described tomorrow's morning as if it were this one.
+     */
+    private fun segment(hours: List<BlendedHour>, offset: Int): List<Segment> {
+        fun part(epoch: Long) = when (Math.floorMod((epoch + offset) / 3600, 24L).toInt()) {
+            in 6..11 -> SegmentName.Morning
+            in 12..17 -> SegmentName.Afternoon
+            in 18..22 -> SegmentName.Evening
+            else -> SegmentName.Night
+        }
+        val out = mutableListOf<Segment>()
+        hours.sortedBy { it.epochSeconds }.forEach { hour ->
+            val name = part(hour.epochSeconds)
+            val last = out.lastOrNull()
+            if (last?.name == name) out[out.lastIndex] = last.copy(hours = last.hours + hour)
+            else out += Segment(name, listOf(hour))
+        }
+        // A single leftover hour is not a part of the day worth describing.
+        return if (out.size > 1 && out.first().hours.size < 2) out.drop(1) else out
     }
 
     // -----------------------------------------------------------------------

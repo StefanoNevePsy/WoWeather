@@ -15,6 +15,7 @@ import androidx.work.WorkerParameters
 import app.sereno.weather.SerenoApplication
 import app.sereno.weather.domain.model.ForecastBundle
 import app.sereno.weather.domain.model.Place
+import app.sereno.weather.domain.radar.RadarNowcaster
 import app.sereno.weather.i18n.Copy
 import app.sereno.weather.i18n.Lang
 import app.sereno.weather.notify.Notifier
@@ -43,6 +44,10 @@ class WeatherUpdateWorker(
         val application = applicationContext as? SerenoApplication ?: return Result.success()
         val container = application.container
 
+        // First, because it must not depend on there being a place or a forecast.
+        val prefs = runCatching { container.settings.settings.first() }.getOrNull()
+        if (prefs?.autoUpdate == true) runCatching { keepUpToDate(container, prefs) }
+
         val settings = runCatching { container.settings.settings.first() }.getOrNull() ?: return Result.success()
         val language = settings.language
             ?: Lang.fromTag(applicationContext.resources.configuration.locales[0]?.language ?: "en")
@@ -52,6 +57,14 @@ class WeatherUpdateWorker(
 
         val bundle: ForecastBundle? = runCatching { container.repository.fetch(place, copy) }
             .getOrElse { container.repository.cachedOnly(place) }
+            ?.let { fresh ->
+                // What the radar sees beats what the models expect for the next hour.
+                val now = System.currentTimeMillis() / 1000
+                val outlook = runCatching { container.repository.radarOutlook(place) }.getOrNull()
+                val snow = (fresh.hours.lastOrNull { it.epochSeconds <= now }?.snowfall ?: 0.0) > 0.05
+                val observed = outlook?.let { RadarNowcaster.toNowcast(it, now, fresh.nowcast, snow) }
+                if (observed != null) fresh.copy(nowcast = observed) else fresh
+            }
 
         updateWidgets(bundle, settings, copy)
 
@@ -64,6 +77,27 @@ class WeatherUpdateWorker(
         }
 
         return Result.success()
+    }
+
+    /**
+     * Fetches a new version on Wi-Fi. Android 12 and later let an app that
+     * installed itself be replaced quietly, so from the second update on nobody
+     * has to do anything; otherwise a notification says it is ready.
+     */
+    private suspend fun keepUpToDate(container: app.sereno.weather.core.Container, settings: app.sereno.weather.data.prefs.SerenoSettings) {
+        val updater = container.updater
+        val release = updater.check() ?: return
+        if (release.version == settings.skippedVersion) return
+        val language = settings.language
+            ?: Lang.fromTag(applicationContext.resources.configuration.locales[0]?.language ?: "en")
+        val notifier = Notifier(applicationContext)
+        if (updater.onUnmeteredNetwork() && updater.download(release)) {
+            if (updater.canInstallSilently() && !app.sereno.weather.update.InstallReceiver.inForeground()) {
+                updater.install(release)
+                return
+            }
+        }
+        notifier.notifyUpdate(release.version, Copy(language))
     }
 
     /**

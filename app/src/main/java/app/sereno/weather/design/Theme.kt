@@ -4,31 +4,32 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.unit.LayoutDirection
 
 /** User-selectable appearance. */
 enum class ThemeMode { System, Light, Dark }
 
 val LocalAtmosphere: ProvidableCompositionLocal<Atmosphere> =
-    staticCompositionLocalOf { Atmospheres.resolve(Mood.ClearDay, dark = false) }
+    compositionLocalOf { Skins.atmosphere(DesignStyle.Sky, Mood.ClearDay, dark = false) }
 
 val LocalTypography: ProvidableCompositionLocal<SerenoTypography> =
     staticCompositionLocalOf { SerenoTypography() }
 
 val LocalDataColors: ProvidableCompositionLocal<DataColors> =
-    staticCompositionLocalOf { LightData }
+    compositionLocalOf { DataColors.Light }
 
 val LocalMotion: ProvidableCompositionLocal<Motion> =
     staticCompositionLocalOf { Motion(reduced = false) }
@@ -54,6 +55,7 @@ val LocalChartAxes: ProvidableCompositionLocal<Boolean> = staticCompositionLocal
 fun SerenoTheme(
     mood: Mood,
     themeMode: ThemeMode = ThemeMode.System,
+    style: DesignStyle = DesignStyle.Sky,
     reduceMotionOverride: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
@@ -64,17 +66,19 @@ fun SerenoTheme(
     // a clear night sky rendered in a light palette is simply wrong.
     val dark = when {
         mood.isNight -> true
+        // A terminal is dark unless someone asks for the liquid-crystal look.
+        style == DesignStyle.Phosphor -> themeMode != ThemeMode.Light
         themeMode == ThemeMode.Light -> false
         themeMode == ThemeMode.Dark -> true
         else -> systemDark
     }
 
-    val atmosphere = remember(mood, dark) { Atmospheres.resolve(mood, dark) }
-    val typography = remember { SerenoTypography() }
-    val data = if (dark) DarkData else LightData
+    val atmosphere = animated(remember(style, mood, dark) { Skins.atmosphere(style, mood, dark) })
+    val typography = remember(style) { Typography.forStyle(style) }
+    val data = remember(atmosphere) { Skins.data(style, atmosphere) }
 
     val reduceMotion = reduceMotionOverride ?: rememberSystemReduceMotion()
-    val motion = remember(reduceMotion) { Motion(reduceMotion) }
+    val motion = remember(reduceMotion, style) { Motion(reduceMotion, style) }
 
     CompositionLocalProvider(
         LocalAtmosphere provides atmosphere,
@@ -108,7 +112,38 @@ private fun rememberSystemReduceMotion(): Boolean {
     }
 }
 
+/**
+ * Lets the whole interface change colour together when the weather or the place
+ * does, instead of cutting. Only colours move; switching language is a cut here
+ * and gets its own transition in the app shell.
+ */
+@Composable
+private fun animated(target: Atmosphere): Atmosphere {
+    @Composable
+    fun c(color: Color) = animateColorAsState(color, tween(700), label = "atmosphere").value
+    return target.copy(
+        skyTop = c(target.skyTop), skyMid = c(target.skyMid), skyLow = c(target.skyLow),
+        ink = c(target.ink), accent = c(target.accent), second = c(target.second),
+        panel = c(target.panel), panelInk = c(target.panelInk), panelAccent = c(target.panelAccent),
+    )
+}
+
+/** Everything inside is inked for a panel rather than for the scene behind it. */
+@Composable
+fun OnPanel(content: @Composable () -> Unit) = Inked(Sereno.atmosphere.onPanel(), content)
+
+@Composable
+fun Inked(atmosphere: Atmosphere, content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalAtmosphere provides atmosphere,
+        LocalDataColors provides remember(atmosphere) { Skins.data(atmosphere.style, atmosphere) },
+        content = content,
+    )
+}
+
 object Sereno {
+    val style: DesignStyle
+        @Composable @ReadOnlyComposable get() = LocalAtmosphere.current.style
     val atmosphere: Atmosphere
         @Composable @ReadOnlyComposable get() = LocalAtmosphere.current
     val type: SerenoTypography
@@ -118,8 +153,3 @@ object Sereno {
     val motion: Motion
         @Composable @ReadOnlyComposable get() = LocalMotion.current
 }
-
-internal fun TextStyle.forLayout(direction: LayoutDirection): TextStyle =
-    if (textAlign == TextAlign.Unspecified) {
-        copy(textDirection = if (direction == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr)
-    } else this

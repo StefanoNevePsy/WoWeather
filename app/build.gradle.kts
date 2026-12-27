@@ -22,8 +22,8 @@ android {
         applicationId = "app.sereno.weather"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
     }
 
     androidResources {
@@ -132,8 +132,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
-    // Both SDK levels Robolectric may pick for this project.
-    robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    // The SDK level the tests run on.
     robolectricRuntime("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
 
     implementation(libs.androidx.core.ktx)

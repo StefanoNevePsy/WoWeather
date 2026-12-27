@@ -1,25 +1,19 @@
 package app.sereno.weather.design
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.sereno.weather.R
@@ -27,21 +21,9 @@ import app.sereno.weather.domain.model.Condition
 import app.sereno.weather.domain.model.WeatherCodes
 
 /**
- * Sereno's iconography.
- *
- * Earlier versions drew every glyph by hand with Bezier curves. On a real
- * device that showed: at small sizes the hand-tuned control points drifted out
- * of alignment, the crescent moon read as a comma, and the layered sun-behind-
- * cloud marks overlapped badly. Hand-drawing 30 icons well is a job for a type
- * designer with a lot of time, not for a few hundred lines of path data.
- *
- * So the set is now Lucide (ISC licence) — a single 24-unit grid, a single 2px
- * stroke weight, round caps and joins throughout. It covers the weather set and
- * the interface set, which means the chevron next to a rain glyph genuinely is
- * from the same family rather than merely trying to look like it.
- *
- * Every asset ships with a placeholder stroke colour and is tinted at the call
- * site, so one drawable serves ink, accent and every emphasis level.
+ * Sereno's iconography: Lucide (ISC licence) throughout, on one 24-unit grid.
+ * Interface icons are tinted drawables; weather icons are the same family taken
+ * apart into moving pieces, see [GlyphParts].
  */
 
 /** Interface icons. */
@@ -67,6 +49,30 @@ enum class Glyph(val res: Int) {
     Check(R.drawable.ic_check),
     Info(R.drawable.ic_info),
     Warning(R.drawable.ic_triangle_alert),
+    Refresh(R.drawable.ic_refresh_cw),
+    Download(R.drawable.ic_download),
+    Update(R.drawable.ic_circle_arrow_up),
+    Palette(R.drawable.ic_palette),
+    Share(R.drawable.ic_share_2),
+    Flower(R.drawable.ic_flower_2),
+    Sunrise(R.drawable.ic_sunrise),
+    Sunset(R.drawable.ic_sunset),
+    External(R.drawable.ic_external_link),
+    Radar(R.drawable.ic_radar),
+    Satellite(R.drawable.ic_satellite),
+    Lightning(R.drawable.ic_zap),
+    Bell(R.drawable.ic_bell),
+    Shirt(R.drawable.ic_shirt),
+    Umbrella(R.drawable.ic_umbrella),
+    Walk(R.drawable.ic_footprints),
+    Days(R.drawable.ic_calendar_days),
+    Chart(R.drawable.ic_chart_spline),
+    MapTab(R.drawable.ic_map),
+    Home(R.drawable.ic_house),
+    Thermometer(R.drawable.ic_thermometer),
+    Droplets(R.drawable.ic_droplets),
+    Leaf(R.drawable.ic_leaf),
+    Offline(R.drawable.ic_wifi_off),
 }
 
 @Composable
@@ -85,7 +91,7 @@ fun SGlyph(
     Image(
         painter = painter,
         contentDescription = contentDescription,
-        colorFilter = ColorFilter.tint(base.copy(alpha = base.alpha * emphasis)),
+        colorFilter = ColorFilter.tint(base.copy(alpha = base.alpha * (emphasis + (1f - emphasis) * 0.3f))),
         modifier = modifier
             .size(size)
             .then(if (contentDescription == null) Modifier.clearAndSetSemantics { } else Modifier),
@@ -125,20 +131,34 @@ fun weatherIconRes(code: Int?, isDay: Boolean): Int {
     }
 }
 
-/**
- * The tint a condition deserves.
- *
- * Only genuinely sunny conditions take the warm accent. A cloud-and-sun mark
- * tinted orange turns the cloud orange too, which is worse than a neutral one,
- * so the rule stops at fully clear skies.
- */
+/** The inks an icon is drawn in: at most three, all from the current atmosphere. */
 @Composable
-fun weatherTint(code: Int?, isDay: Boolean): Color {
-    val atmosphere = Sereno.atmosphere
-    val condition = WeatherCodes.condition(code)
-    return if (isDay && condition == Condition.Clear) atmosphere.accent else atmosphere.ink
+internal fun glyphInk(tint: Color = Color.Unspecified, emphasis: Float = 1f): GlyphInk {
+    val a = Sereno.atmosphere
+    val data = Sereno.data
+    val ink = (if (tint != Color.Unspecified) tint else a.ink).let { it.copy(alpha = it.alpha * emphasis) }
+    fun part(colour: Color) = if (tint != Color.Unspecified) ink else colour.copy(alpha = colour.alpha * emphasis)
+    return remember(a, tint, emphasis) {
+        GlyphInk(
+            style = a.style,
+            ink = ink,
+            sun = part(if (a.style == DesignStyle.Papercut) a.second else if (a.isPanel) data.uv else a.accent),
+            drop = part(if (a.style == DesignStyle.Poster) a.ink else if (a.isPanel) data.precip else if (a.style == DesignStyle.Papercut) (if (a.dark) Color(0xFF9CC9F0) else Color(0xFF2F7FB5)) else a.second),
+            bolt = part(if (a.isPanel && a.style == DesignStyle.Sky) data.uv else a.accent),
+            cloudFill = if (a.style == DesignStyle.Papercut) {
+                if (a.isPanel && !a.dark) Color(0xFFB9D4DE) else Color(0xFFFFFFFF)
+            } else a.panel,
+            shadow = Color(0xFF1A1420).copy(alpha = 0.28f),
+        )
+    }
 }
 
+/**
+ * A weather icon that moves the way its weather does.
+ *
+ * [animated] costs a redraw per tick, so long lists may switch it off; the icon
+ * still writes itself in when its row is revealed.
+ */
 @Composable
 fun WeatherGlyph(
     code: Int?,
@@ -147,47 +167,22 @@ fun WeatherGlyph(
     size: Dp = 28.dp,
     tint: Color = Color.Unspecified,
     emphasis: Float = Emphasis.primary,
-    animated: Boolean = false,
+    animated: Boolean = true,
     contentDescription: String? = null,
 ) {
-    val motion = Sereno.motion
-    val inspecting = LocalInspectionMode.current
-    val base = if (tint != Color.Unspecified) tint else weatherTint(code, isDay)
-    val painter = rememberVectorPainter(ImageVector.vectorResource(weatherIconRes(code, isDay)))
-
-    // The hero mark breathes very slightly. It is under two percent of scale
-    // over six seconds — felt rather than seen, and the first thing dropped
-    // under reduce-motion.
-    val shouldBreathe = animated && motion.ambientEnabled && !inspecting
-    val transition = rememberInfiniteTransition(label = "glyphBreath")
-    val breath by if (shouldBreathe) {
-        transition.animateFloat(
-            initialValue = 0.986f,
-            targetValue = 1.014f,
-            animationSpec = infiniteRepeatable(tween(6_000, easing = motion.easeInOut), RepeatMode.Reverse),
-            label = "breath",
-        )
-    } else {
-        remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
-    }
-
-    Image(
-        painter = painter,
-        contentDescription = contentDescription,
-        colorFilter = ColorFilter.tint(base.copy(alpha = base.alpha * emphasis)),
-        modifier = modifier
+    val parts = remember(code, isDay) { GlyphParts.forCode(code, isDay) }
+    val ink = glyphInk(tint, emphasis)
+    val moving = animated && Sereno.motion.ambientEnabled
+    val time = LocalAmbient.current
+    val reveal = LocalReveal.current
+    Canvas(
+        modifier
             .size(size)
-            .scale(breath)
-            .then(if (contentDescription == null) Modifier.clearAndSetSemantics { } else Modifier),
-    )
+            .then(
+                if (contentDescription == null) Modifier.clearAndSetSemantics { }
+                else Modifier.semantics { this.contentDescription = contentDescription },
+            ),
+    ) {
+        drawGlyph(parts, this.size.minDimension, if (moving) time.value else REST, reveal.value.coerceIn(0f, 1f), ink, moving)
+    }
 }
-
-/**
- * A painter for use inside a `Canvas`.
- *
- * Charts mark conditions along their axes, and a `DrawScope` cannot host a
- * composable — so the painter is resolved during composition and drawn later.
- */
-@Composable
-fun rememberWeatherPainter(code: Int?, isDay: Boolean): VectorPainter =
-    rememberVectorPainter(ImageVector.vectorResource(weatherIconRes(code, isDay)))

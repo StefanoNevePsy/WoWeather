@@ -1,15 +1,14 @@
 package app.sereno.weather.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,11 +23,8 @@ import app.sereno.weather.design.Pressable
 import app.sereno.weather.design.SGlyph
 import app.sereno.weather.design.SText
 import app.sereno.weather.design.Sereno
-import app.sereno.weather.design.Skeleton
 import app.sereno.weather.design.Space
-import app.sereno.weather.design.Stroke
 import app.sereno.weather.design.Touch
-import app.sereno.weather.i18n.Copy
 
 /**
  * The header every screen wears.
@@ -60,7 +56,7 @@ fun ScreenHeader(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SText(title, style = Sereno.type.title, maxLines = 1)
                             Spacer(Modifier.width(Space.xs))
-                            SGlyph(Glyph.ChevronDown, size = 15.dp, emphasis = Emphasis.tertiary)
+                            SGlyph(Glyph.ChevronDown, size = 18.dp, emphasis = 0.8f)
                         }
                     }
                 } else {
@@ -86,7 +82,7 @@ fun IconAction(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    emphasis: Float = Emphasis.secondary,
+    emphasis: Float = 0.9f,
 ) {
     Pressable(
         onClick = onClick,
@@ -94,7 +90,7 @@ fun IconAction(
         contentAlignment = Alignment.Center,
         onClickLabel = contentDescription,
     ) {
-        SGlyph(glyph, size = 20.dp, emphasis = emphasis, contentDescription = contentDescription)
+        SGlyph(glyph, size = 23.dp, emphasis = emphasis, contentDescription = contentDescription)
     }
 }
 
@@ -117,11 +113,11 @@ fun MessageState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = Space.lg, vertical = Space.sectionGap),
+            .padding(horizontal = Space.lg, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (glyph != null) {
-            SGlyph(glyph, size = 26.dp, emphasis = Emphasis.quaternary)
+            SGlyph(glyph, size = 34.dp, emphasis = 0.7f)
             Spacer(Modifier.height(Space.xl))
         }
         SText(title, style = Sereno.type.headline, textAlign = TextAlign.Center)
@@ -134,71 +130,20 @@ fun MessageState(
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(Space.xl))
-            TextButton(actionLabel, onAction)
+            ActionButton(actionLabel, onAction)
         }
     }
 }
 
-/**
- * A text button.
- *
- * Underlined rather than boxed: a filled or outlined rectangle would read as a
- * Material button, and in a design this typographic a rule under a word is a
- * stronger affordance than a container anyway.
- */
+/** A quiet inline action: a word with a rule under it. */
 @Composable
-fun TextButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    emphasis: Float = Emphasis.primary,
-) {
-    Pressable(
-        onClick = onClick,
-        modifier = modifier,
-        contentAlignment = Alignment.Center,
-    ) {
-        // IntrinsicSize.Max sizes the column to the text, so the rule
-        // underneath is exactly as wide as the word it underlines.
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .width(IntrinsicSize.Max)
-                .padding(vertical = Space.sm),
-        ) {
-            SText(label, style = Sereno.type.bodyStrong, emphasis = emphasis)
-            Spacer(Modifier.height(4.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(Stroke.hairline)
-                    .background(Sereno.atmosphere.ink(Emphasis.quaternary)),
-            )
+fun TextButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val a = Sereno.atmosphere
+    Pressable(onClick, modifier.heightIn(min = Touch.min), contentAlignment = Alignment.CenterStart, onClickLabel = label) {
+        Column(Modifier.width(IntrinsicSize.Max)) {
+            SText(label, style = Sereno.type.bodyStrong, color = a.accent)
+            Spacer(Modifier.height(2.dp))
+            Box(Modifier.fillMaxWidth().height(1.5.dp).background(a.accent.copy(alpha = 0.5f)))
         }
     }
-}
-
-/** The skeleton shown on a genuinely cold start, shaped like the Today screen. */
-@Composable
-fun TodaySkeleton(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Space.lg),
-    ) {
-        Skeleton(Modifier.width(160.dp).height(26.dp))
-        Spacer(Modifier.height(Space.blockGap))
-        Skeleton(Modifier.width(180.dp).height(86.dp))
-        Skeleton(Modifier.width(130.dp).height(20.dp))
-        Spacer(Modifier.height(Space.blockGap))
-        Skeleton(Modifier.fillMaxWidth().height(180.dp))
-        Spacer(Modifier.height(Space.lg))
-        repeat(4) {
-            Skeleton(Modifier.fillMaxWidth().height(30.dp))
-        }
-    }
-}
-
-@Composable
-fun FullScreenBox(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
 }

@@ -2,48 +2,41 @@ package app.sereno.weather.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import app.sereno.weather.design.Emphasis
-import app.sereno.weather.design.Pressable
-import app.sereno.weather.design.Radius
-import app.sereno.weather.design.SText
+import androidx.compose.ui.graphics.TransformOrigin
+import app.sereno.weather.design.DesignStyle
+import app.sereno.weather.design.Glyph
+import app.sereno.weather.design.Motion
 import app.sereno.weather.design.Sereno
-import app.sereno.weather.design.Space
-import app.sereno.weather.design.Stroke
 import app.sereno.weather.i18n.Copy
-import kotlin.math.roundToInt
 
 /** The four places the rail can take you. */
 enum class Tab { Today, Days, Models, Map;
@@ -54,6 +47,14 @@ enum class Tab { Today, Days, Models, Map;
         Models -> copy.models
         Map -> copy.map
     }
+
+    val glyph: Glyph
+        get() = when (this) {
+            Today -> Glyph.Home
+            Days -> Glyph.Days
+            Models -> Glyph.Chart
+            Map -> Glyph.MapTab
+        }
 }
 
 /** Screens that arrive over the top of a tab rather than replacing it. */
@@ -91,158 +92,59 @@ class Navigator {
 }
 
 @Composable
-fun rememberNavigator(): Navigator = remember { Navigator() }
+fun rememberNavigator(): Navigator = rememberSaveable(
+    saver = Saver(save = { it.tab.name }, restore = { name -> Navigator().apply { select(Tab.valueOf(name)) } }),
+) { Navigator() }
 
-/**
- * The navigation rail.
- *
- * Text only, in the app's label style — no icons, no pill, no elevation, and
- * not the full width of the screen. It reads as a control the interface owns
- * rather than a system component bolted underneath it, and leaving out icons
- * means four words can be set at a size that is genuinely comfortable to read.
- *
- * The active state is carried by a low-contrast plate that slides between
- * positions, which gives the switch a sense of continuity that a cross-fade
- * between two highlighted labels does not.
- */
-@Composable
-fun SerenoRail(
-    selected: Tab,
-    copy: Copy,
-    onSelect: (Tab) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val atmosphere = Sereno.atmosphere
-    val motion = Sereno.motion
-    val tabs = Tab.entries
-
-    var railWidth by remember { mutableStateOf(0) }
-    val indicatorPosition by animateFloatAsState(
-        targetValue = tabs.indexOf(selected).toFloat(),
-        animationSpec = motion.settle(),
-        label = "railIndicator",
-    )
-
-    Box(
-        modifier = modifier
-            .wrapContentWidth()
-            .clip(RoundedCornerShape(Radius.chip))
-            // The rail floats over scrolling content, so it needs to be a plate
-            // rather than a tint: a translucent ink wash let text slide visibly
-            // underneath it. skyLow is the atmosphere's own low colour, so this
-            // stays part of the sky while being solid enough to read against.
-            .background(atmosphere.skyLow.copy(alpha = 0.95f))
-            .background(atmosphere.ink(0.05f))
-            .border(Stroke.rule, atmosphere.ink(0.20f), RoundedCornerShape(Radius.chip))
-            .padding(4.dp),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .onSizeChanged { railWidth = it.width },
-        ) {
-            val density = LocalDensity.current
-            val slotWidth = with(density) { (railWidth / tabs.size.toFloat()).toDp() }
-            if (railWidth > 0) {
-                Box(
-                    Modifier
-                        .offset(x = slotWidth * indicatorPosition)
-                        .width(slotWidth)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(Radius.hair))
-                        .background(atmosphere.ink(0.13f)),
-                )
-            }
-
-            Row(Modifier.fillMaxWidth()) {
-                tabs.forEach { tab ->
-                    val active = tab == selected
-                    val label = tab.label(copy)
-                    Pressable(
-                        onClick = { onSelect(tab) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .semantics { contentDescription = label },
-                        contentAlignment = Alignment.Center,
-                        pressScale = 1f,
-                    ) {
-                        SText(
-                            text = label.uppercase(),
-                            style = Sereno.type.label,
-                            emphasis = if (active) Emphasis.primary else 0.55f,
-                        )
-                    }
-                }
-            }
-        }
+/** Tabs change the way each design language would turn a page. */
+private fun turn(motion: Motion, forward: Boolean): ContentTransform {
+    if (motion.reduceMotion) return EnterTransition.None togetherWith ExitTransition.None
+    val side = if (forward) 1 else -1
+    val change = when (motion.style) {
+        DesignStyle.Sky -> (fadeIn(motion.fade(320)) + slideInHorizontally(motion.settle()) { side * it / 6 }) togetherWith
+            (fadeOut(motion.fade(180)) + slideOutHorizontally(motion.settle()) { -side * it / 10 })
+        // One sheet slides off the pile while the next drops onto it.
+        DesignStyle.Papercut -> (slideInVertically(motion.settle()) { -it / 5 } + fadeIn(motion.fade(160)) + scaleIn(motion.settle(), 1.08f)) togetherWith
+            (slideOutHorizontally(motion.page()) { -side * it } + fadeOut(motion.fade(300)))
+        DesignStyle.Poster -> slideInHorizontally(motion.settle()) { side * it } togetherWith slideOutHorizontally(motion.settle()) { -side * it }
+        // A drum rolling to its next position.
+        DesignStyle.Dials -> slideInVertically(motion.page()) { side * it } togetherWith slideOutVertically(motion.page()) { -side * it }
+        DesignStyle.Phosphor -> fadeIn(snap()) togetherWith fadeOut(snap())
     }
+    return ContentTransform(change.targetContentEnter, change.initialContentExit, sizeTransform = SizeTransform(clip = false))
 }
 
-/**
- * Tab content switching.
- *
- * A short fade with a few pixels of vertical travel. Screens in Sereno are
- * siblings, not a hierarchy, so there is no left/right slide implying depth
- * that does not exist.
- */
 @Composable
-fun TabHost(
-    tab: Tab,
-    modifier: Modifier = Modifier,
-    content: @Composable (Tab) -> Unit,
-) {
+fun TabHost(tab: Tab, modifier: Modifier = Modifier, content: @Composable (Tab) -> Unit) {
     val motion = Sereno.motion
     AnimatedContent(
-        targetState = tab,
-        modifier = modifier.fillMaxSize(),
-        transitionSpec = {
-            val travel = motion.enterTravel.roundToInt() * 2
-            (fadeIn(motion.fade(300)) + slideInVertically(motion.settle()) { travel }) togetherWith
-                fadeOut(motion.fade(160))
-        },
-        label = "tabHost",
-    ) { current -> content(current) }
+        tab, modifier.fillMaxSize(), label = "tabs",
+        transitionSpec = { turn(motion, targetState.ordinal > initialState.ordinal) },
+    ) { content(it) }
 }
 
-/**
- * Overlay presentation: a sheet rising over the current tab.
- *
- * Overlays *are* hierarchical — a day detail is inside the day list — so here
- * the vertical movement is meaningful and is kept.
- */
+/** Screens that open over a tab. [onCovered] says when the tab beneath can stop drawing. */
 @Composable
-fun OverlayHost(
-    overlay: Overlay?,
-    modifier: Modifier = Modifier,
-    content: @Composable (Overlay) -> Unit,
-) {
+fun OverlayHost(overlay: Overlay?, modifier: Modifier = Modifier, onCovered: (Boolean) -> Unit = {}, content: @Composable (Overlay) -> Unit) {
     val motion = Sereno.motion
-    AnimatedVisibility(
-        visible = overlay != null,
-        modifier = modifier.fillMaxSize(),
-        enter = fadeIn(motion.fade(220)) + slideInVertically(motion.settle()) { it / 10 },
-        exit = fadeOut(motion.fade(180)) + slideOutVertically(motion.page()) { it / 12 },
-    ) {
-        // Keep rendering the last overlay through the exit animation so it
-        // fades out showing its own content rather than blank.
+    val visible = remember { MutableTransitionState(overlay != null) }
+    visible.targetState = overlay != null
+    val covered = visible.currentState && visible.targetState && visible.isIdle
+    LaunchedEffect(covered) { onCovered(covered) }
+    val (enter, exit) = when {
+        motion.reduceMotion -> EnterTransition.None to ExitTransition.None
+        motion.style == DesignStyle.Papercut -> slideInVertically(motion.settle()) { -it } to slideOutVertically(motion.page()) { -it }
+        motion.style == DesignStyle.Poster -> slideInVertically(motion.settle()) { it } to slideOutVertically(motion.settle()) { it }
+        motion.style == DesignStyle.Dials -> (scaleIn(motion.page(), 1.15f) + fadeIn(motion.fade(200))) to (scaleOut(motion.page(), 1.15f) + fadeOut(motion.fade(220)))
+        // The picture opens from a bright line, as a tube does when switched on.
+        motion.style == DesignStyle.Phosphor -> expandVertically(motion.page(), Alignment.CenterVertically) to shrinkVertically(motion.page(), Alignment.CenterVertically)
+        else -> (slideInVertically(motion.settle()) { it / 3 } + fadeIn(motion.fade(240)) + scaleIn(motion.settle(), 0.96f, TransformOrigin(0.5f, 1f))) to
+            (slideOutVertically(motion.page()) { it / 3 } + fadeOut(motion.fade(220)))
+    }
+    AnimatedVisibility(visible, modifier.fillMaxSize(), enter, exit) {
+        // Keeps showing the last overlay while it leaves.
         var last by remember { mutableStateOf(overlay) }
         if (overlay != null) last = overlay
         last?.let { content(it) }
     }
-}
-
-/** A full-bleed scrim used behind overlays. */
-@Composable
-fun OverlayScrim(modifier: Modifier = Modifier) {
-    val atmosphere = Sereno.atmosphere
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(
-                if (atmosphere.dark) Color.Black.copy(alpha = 0.34f)
-                else Color.Black.copy(alpha = 0.16f),
-            ),
-    )
 }

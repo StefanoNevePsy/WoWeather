@@ -1,16 +1,9 @@
 package app.sereno.weather.design
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 
-/**
- * The nine atmospheres Sereno can be in.
- *
- * The app does not tint itself by "weather code"; it resolves the weather to
- * one of these moods and then dresses the entire interface in it. Keeping the
- * set small is what stops the app from looking like nine unrelated themes.
- */
+/** What the sky is doing, reduced to the states a scene can draw. */
 enum class Mood {
     ClearDay, ClearNight, PartlyDay, PartlyNight, Overcast, Fog, Rain, Thunder, Snow;
 
@@ -18,47 +11,49 @@ enum class Mood {
 }
 
 /**
- * A fully resolved visual environment.
+ * A resolved colour environment.
  *
- * [skyTop]/[skyMid]/[skyLow] drive the backdrop gradient, [glow] is a single
- * soft light source placed at [glowCenter], and the ink ramp is pre-resolved
- * against that backdrop so no screen ever has to guess a contrast value.
+ * There are two planes. The *scene* is whatever fills the screen — a sky, a
+ * poster, a tube — and carries [ink]. *Panels* sit in front of it and carry
+ * [panelInk]. Text is always inked for the plane it is on: [onPanel] swaps the
+ * roles, so nothing inside a panel has to know that it is in one.
  */
 @Immutable
 data class Atmosphere(
+    val style: DesignStyle,
     val mood: Mood,
     val dark: Boolean,
     val skyTop: Color,
     val skyMid: Color,
     val skyLow: Color,
-    val glow: Color,
-    val glowCenter: Offset,
-    val glowRadius: Float,
     val ink: Color,
     val accent: Color,
-    val accentSoft: Color,
-    /** How much atmospheric haze sits between the viewer and the content. */
-    val haze: Float,
-    /** Film grain strength; keeps large flat gradients from banding. */
-    val grain: Float,
+    val second: Color,
+    val panel: Color,
+    val panelInk: Color,
+    val panelDark: Boolean,
+    val panelAccent: Color = accent,
+    val isPanel: Boolean = false,
 ) {
-    fun ink(alpha: Float): Color = ink.copy(alpha = alpha)
+    fun ink(alpha: Float): Color = ink.copy(alpha = alpha * ink.alpha)
 
-    val inkSecondary: Color get() = ink(Emphasis.secondary)
-    val inkTertiary: Color get() = ink(Emphasis.tertiary)
-    val inkQuaternary: Color get() = ink(Emphasis.quaternary)
     val hairline: Color get() = ink(Emphasis.hairline)
-    val veil: Color get() = ink(Emphasis.veil)
+
+    fun onPanel(): Atmosphere = if (isPanel) this else copy(
+        dark = panelDark, skyTop = panel, skyMid = panel, skyLow = panel,
+        ink = panelInk, accent = panelAccent, isPanel = true,
+    )
+
+    /** Ink and paper trade places, for a section that needs to shout. */
+    fun inverted(): Atmosphere = copy(
+        dark = !dark, skyTop = ink, skyMid = ink, skyLow = ink, panel = ink,
+        ink = skyMid, panelInk = skyMid, panelDark = !dark, isPanel = true,
+    )
 }
 
 /**
- * Data colours for charts and semantic states.
- *
- * These are intentionally *not* derived from the atmosphere: a rain trace has
- * to mean "rain" on a clear day and in a thunderstorm alike. They were picked
- * to stay distinguishable under deuteranopia and protanopia, which is why the
- * precipitation/wind pair separates on blue-vs-teal *and* on lightness rather
- * than on hue alone.
+ * Colours that mean something in charts, whatever the weather. Chosen to stay
+ * apart under deuteranopia and protanopia by lightness as well as by hue.
  */
 @Immutable
 data class DataColors(
@@ -68,10 +63,8 @@ data class DataColors(
     val cool: Color,
     val cold: Color,
     val precip: Color,
-    val precipSoft: Color,
     val probability: Color,
     val wind: Color,
-    val gust: Color,
     val uv: Color,
     val cloud: Color,
     val positive: Color,
@@ -79,25 +72,43 @@ data class DataColors(
     val warning: Color,
     val severe: Color,
 ) {
-    /** Maps a temperature in °C onto the warm/cold ramp used by every chart. */
     fun forTemperature(celsius: Double): Color {
-        // Anchored so that "mild" lands where most people stop needing a coat.
-        // The earlier ramp put 14 C well into orange, which read as warm on a
-        // day that is not.
-        val stops = listOf(
-            -20.0 to cold, 2.0 to cool, 14.0 to mild, 24.0 to warm, 34.0 to hot,
-        )
+        val stops = listOf(-12.0 to cold, 2.0 to cool, 14.0 to mild, 24.0 to warm, 34.0 to hot)
         if (celsius <= stops.first().first) return stops.first().second
         if (celsius >= stops.last().first) return stops.last().second
-        for (i in 0 until stops.size - 1) {
-            val (t0, c0) = stops[i]
-            val (t1, c1) = stops[i + 1]
-            if (celsius in t0..t1) {
-                val f = ((celsius - t0) / (t1 - t0)).toFloat()
-                return lerpColor(c0, c1, f)
-            }
+        val i = stops.indexOfLast { it.first <= celsius }
+        val (t0, c0) = stops[i]
+        val (t1, c1) = stops[i + 1]
+        return lerpColor(c0, c1, ((celsius - t0) / (t1 - t0)).toFloat())
+    }
+
+    companion object {
+        val Light = DataColors(
+            warm = Color(0xFFE0832B), hot = Color(0xFFD23F2A), mild = Color(0xFF3E9A7C),
+            cool = Color(0xFF2F7FC9), cold = Color(0xFF5B5FD0),
+            precip = Color(0xFF1F74C4), probability = Color(0xFF3F87C4),
+            wind = Color(0xFF16857A), uv = Color(0xFFC97A12), cloud = Color(0xFF7C8896),
+            positive = Color(0xFF1F7A4D), caution = Color(0xFF9A6700), warning = Color(0xFFB9500F),
+            severe = Color(0xFFB3261E),
+        )
+        val Dark = DataColors(
+            warm = Color(0xFFFFB266), hot = Color(0xFFFF7A59), mild = Color(0xFF6FD3AE),
+            cool = Color(0xFF74BDF7), cold = Color(0xFFA3A8FF),
+            precip = Color(0xFF66B8FF), probability = Color(0xFF9CD0F7),
+            wind = Color(0xFF5FD4C5), uv = Color(0xFFFFC65C), cloud = Color(0xFFB2BDCA),
+            positive = Color(0xFF6FD79E), caution = Color(0xFFF2C14E), warning = Color(0xFFFF9F5A),
+            severe = Color(0xFFFF7D70),
+        )
+
+        /** One ink, stepped by strength. Shape and position carry the meaning. */
+        fun mono(ink: Color, paper: Color): DataColors {
+            fun step(a: Float) = lerpColor(paper, ink, a)
+            return DataColors(
+                warm = step(0.95f), hot = ink, mild = step(0.82f), cool = step(0.7f), cold = step(0.6f),
+                precip = step(0.85f), probability = step(0.4f), wind = step(0.85f), uv = step(0.95f),
+                cloud = step(0.6f), positive = step(0.95f), caution = step(0.85f), warning = ink, severe = ink,
+            )
         }
-        return mild
     }
 }
 
@@ -110,41 +121,3 @@ fun lerpColor(a: Color, b: Color, f: Float): Color {
         alpha = a.alpha + (b.alpha - a.alpha) * t,
     )
 }
-
-val LightData = DataColors(
-    warm = Color(0xFFE08A3C),
-    hot = Color(0xFFD4552F),
-    mild = Color(0xFF4E9E86),
-    cool = Color(0xFF3F87C4),
-    cold = Color(0xFF5C6FC9),
-    precip = Color(0xFF2E7BB8),
-    precipSoft = Color(0xFF8FC0E0),
-    probability = Color(0xFF6FA8CE),
-    wind = Color(0xFF2F8F86),
-    gust = Color(0xFF63B6AC),
-    uv = Color(0xFFD08A1F),
-    cloud = Color(0xFF8D97A6),
-    positive = Color(0xFF2F8055),
-    caution = Color(0xFFC58A1E),
-    warning = Color(0xFFC96A21),
-    severe = Color(0xFFB53A2E),
-)
-
-val DarkData = DataColors(
-    warm = Color(0xFFF2A45C),
-    hot = Color(0xFFEE7350),
-    mild = Color(0xFF5FC2A6),
-    cool = Color(0xFF6FB4E8),
-    cold = Color(0xFF8E9CEA),
-    precip = Color(0xFF6BB6EC),
-    precipSoft = Color(0xFF3A6C94),
-    probability = Color(0xFF8FC6E8),
-    wind = Color(0xFF5FC6BA),
-    gust = Color(0xFF8FDCD2),
-    uv = Color(0xFFECBB55),
-    cloud = Color(0xFFA6B0BF),
-    positive = Color(0xFF63C08C),
-    caution = Color(0xFFE6BC63),
-    warning = Color(0xFFEE9A5A),
-    severe = Color(0xFFEE6E5E),
-)

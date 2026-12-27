@@ -47,10 +47,10 @@ val SerenoSerif = FontFamily(
 )
 
 @OptIn(ExperimentalTextApi::class)
-private val noPadding = PlatformTextStyle(includeFontPadding = false)
+internal val noPadding = PlatformTextStyle(includeFontPadding = false)
 
 /** Lining tabular figures: columns of numbers never jitter as values change. */
-private const val TABULAR = "tnum"
+internal const val TABULAR = "tnum"
 
 @Immutable
 data class SerenoTypography(
@@ -176,3 +176,92 @@ data class SerenoTypography(
         platformStyle = noPadding,
     ),
 )
+
+private val PaperDisplay = FontFamily(Font(R.font.paper_display, FontWeight.Normal))
+private val PaperText = FontFamily(
+    Font(R.font.paper_regular, FontWeight.Normal),
+    Font(R.font.paper_bold, FontWeight.Bold),
+)
+private val PosterDisplay = FontFamily(Font(R.font.poster_display, FontWeight.Black))
+private val PosterText = FontFamily(
+    Font(R.font.poster_regular, FontWeight.Normal),
+    Font(R.font.poster_bold, FontWeight.Bold),
+)
+
+/** Drawn for Airbus cockpit displays: made to be read at a glance, shaking. */
+private val DialText = FontFamily(
+    Font(R.font.dial_regular, FontWeight.Normal),
+    Font(R.font.dial_bold, FontWeight.Bold),
+)
+private val DialMono = FontFamily(
+    Font(R.font.dial_mono, FontWeight.Normal),
+    Font(R.font.dial_mono_bold, FontWeight.Bold),
+)
+private val Tube = FontFamily(Font(R.font.phosphor, FontWeight.Normal))
+
+/** One typographic system per design language. */
+object Typography {
+
+    fun forStyle(style: DesignStyle): SerenoTypography = when (style) {
+        DesignStyle.Sky -> SerenoTypography()
+        DesignStyle.Papercut -> build(
+            display = PaperDisplay, displayWeight = FontWeight.Normal, displaySize = 112, displayTracking = -0.02f,
+            text = PaperText, strong = FontWeight.Bold, labelTracking = 0.01f, labelSize = 15f, labelFamily = PaperDisplay,
+            labelWeight = FontWeight.Normal,
+        )
+        DesignStyle.Poster -> build(
+            display = PosterDisplay, displayWeight = FontWeight.Black, displaySize = 230, displayTracking = -0.045f,
+            text = PosterText, strong = FontWeight.Bold, labelTracking = -0.01f, labelSize = 13f, titleSize = 40,
+        )
+        DesignStyle.Dials -> build(
+            display = DialMono, displayWeight = FontWeight.Bold, displaySize = 54, displayTracking = -0.04f,
+            text = DialText, strong = FontWeight.Bold, labelTracking = 0.12f, labelSize = 9.5f, number = DialMono,
+            titleSize = 21, bodySize = 14f,
+        )
+        DesignStyle.Phosphor -> build(
+            display = Tube, displayWeight = FontWeight.Normal, displaySize = 150, displayTracking = 0f,
+            text = Tube, strong = FontWeight.Normal, labelTracking = 0.02f, labelSize = 18f, titleSize = 32,
+            bodySize = 20f, captionSize = 17f, tickSize = 14f,
+        )
+    }
+
+    private fun build(
+        display: FontFamily,
+        displayWeight: FontWeight,
+        displaySize: Int,
+        displayTracking: Float,
+        text: FontFamily,
+        strong: FontWeight,
+        labelTracking: Float,
+        labelSize: Float,
+        labelFamily: FontFamily = text,
+        labelWeight: FontWeight = strong,
+        number: FontFamily = text,
+        titleSize: Int = 28,
+        bodySize: Float = 15f,
+        captionSize: Float = 13f,
+        tickSize: Float = 10.5f,
+    ): SerenoTypography {
+        fun style(
+            family: FontFamily, weight: FontWeight, size: Float, leading: Float = 1.35f, tracking: Float = 0f,
+        ) = TextStyle(
+            fontFamily = family, fontWeight = weight, fontSize = size.sp, lineHeight = (size * leading).sp,
+            letterSpacing = tracking.em, fontFeatureSettings = TABULAR, platformStyle = noPadding,
+        )
+        return SerenoTypography(
+            display = style(display, displayWeight, displaySize.toFloat(), 0.94f, displayTracking),
+            displaySmall = style(display, displayWeight, displaySize * 0.5f, 1f, displayTracking),
+            title = style(display, displayWeight, titleSize.toFloat(), 1.1f, displayTracking / 3),
+            headline = style(text, strong, bodySize * 1.25f, 1.25f),
+            body = style(text, FontWeight.Normal, bodySize, 1.42f),
+            bodyStrong = style(text, strong, bodySize, 1.42f),
+            caption = style(text, FontWeight.Normal, captionSize, 1.36f),
+            label = style(labelFamily, labelWeight, labelSize, 1.2f, labelTracking),
+            data = style(number, strong, bodySize, 1.25f),
+            dataLarge = style(if (number == text) display else number, displayWeight, bodySize * 1.75f, 1.05f),
+            dataSmall = style(number, strong, captionSize * 0.94f, 1.2f),
+            tick = style(number, FontWeight.Normal, tickSize, 1.15f),
+            narrative = style(text, FontWeight.Normal, bodySize * 1.18f, 1.4f),
+        )
+    }
+}

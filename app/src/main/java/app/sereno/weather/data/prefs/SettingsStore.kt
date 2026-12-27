@@ -12,6 +12,7 @@ import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import app.sereno.weather.design.DesignStyle
 import app.sereno.weather.design.ThemeMode
 import app.sereno.weather.domain.model.PrecipUnit
 import app.sereno.weather.domain.model.PressureUnit
@@ -21,6 +22,10 @@ import app.sereno.weather.i18n.Lang
 
 /** Everything the user can change. Small enough to pass around whole. */
 data class SerenoSettings(
+    val style: DesignStyle = DesignStyle.Sky,
+    /** Check GitHub for new versions, and fetch them on Wi-Fi. */
+    val autoUpdate: Boolean = true,
+    val skippedVersion: String? = null,
     val themeMode: ThemeMode = ThemeMode.System,
     val temperatureUnit: TemperatureUnit = TemperatureUnit.Celsius,
     val speedUnit: SpeedUnit = SpeedUnit.KmH,
@@ -42,6 +47,9 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 class SettingsStore(private val context: Context) {
 
     private object Keys {
+        val style = stringPreferencesKey("design_style")
+        val autoUpdate = booleanPreferencesKey("auto_update")
+        val skippedVersion = stringPreferencesKey("skipped_version")
         val theme = stringPreferencesKey("theme_mode")
         val temperature = stringPreferencesKey("unit_temperature")
         val speed = stringPreferencesKey("unit_speed")
@@ -61,6 +69,9 @@ class SettingsStore(private val context: Context) {
         .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
         .map { prefs ->
             SerenoSettings(
+                style = DesignStyle.fromName(prefs[Keys.style]),
+                autoUpdate = prefs[Keys.autoUpdate] ?: true,
+                skippedVersion = prefs[Keys.skippedVersion],
                 themeMode = prefs[Keys.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.System,
                 temperatureUnit = prefs[Keys.temperature]?.let { runCatching { TemperatureUnit.valueOf(it) }.getOrNull() } ?: TemperatureUnit.Celsius,
                 speedUnit = prefs[Keys.speed]?.let { runCatching { SpeedUnit.valueOf(it) }.getOrNull() } ?: SpeedUnit.KmH,
@@ -76,6 +87,9 @@ class SettingsStore(private val context: Context) {
             )
         }
 
+    suspend fun setStyle(style: DesignStyle) = edit { it[Keys.style] = style.name }
+    suspend fun setAutoUpdate(value: Boolean) = edit { it[Keys.autoUpdate] = value }
+    suspend fun skipVersion(version: String) = edit { it[Keys.skippedVersion] = version }
     suspend fun setTheme(mode: ThemeMode) = edit { it[Keys.theme] = mode.name }
     suspend fun setTemperatureUnit(unit: TemperatureUnit) = edit { it[Keys.temperature] = unit.name }
     suspend fun setSpeedUnit(unit: SpeedUnit) = edit { it[Keys.speed] = unit.name }

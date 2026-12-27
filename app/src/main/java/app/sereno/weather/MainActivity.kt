@@ -1,62 +1,68 @@
 package app.sereno.weather
 
 import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.sereno.weather.core.Container
-import androidx.compose.runtime.CompositionLocalProvider
-import app.sereno.weather.design.AtmosphericBackdrop
+import app.sereno.weather.design.AmbientClock
+import app.sereno.weather.design.DesignStyle
 import app.sereno.weather.design.LocalChartAxes
-import app.sereno.weather.design.SerenoTheme
 import app.sereno.weather.design.Sereno
-import app.sereno.weather.design.Space
+import app.sereno.weather.design.SerenoTheme
+import app.sereno.weather.design.scene.LocalScene
+import app.sereno.weather.design.scene.PhosphorGlass
+import app.sereno.weather.design.scene.Scene
 import app.sereno.weather.i18n.Lang
 import app.sereno.weather.ui.Formatter
+import app.sereno.weather.ui.Navigator
 import app.sereno.weather.ui.Overlay
 import app.sereno.weather.ui.OverlayHost
-import app.sereno.weather.ui.SerenoRail
 import app.sereno.weather.ui.SerenoViewModel
 import app.sereno.weather.ui.Tab
 import app.sereno.weather.ui.TabHost
-import app.sereno.weather.ui.days.DaysScreen
 import app.sereno.weather.ui.daydetail.DayDetailScreen
+import app.sereno.weather.ui.days.DaysScreen
 import app.sereno.weather.ui.debug.DebugScreen
 import app.sereno.weather.ui.lab.LabScreen
 import app.sereno.weather.ui.map.MapScreen
 import app.sereno.weather.ui.places.PlacesScreen
 import app.sereno.weather.ui.rememberNavigator
+import app.sereno.weather.ui.settings.SettingsActions
 import app.sereno.weather.ui.settings.SettingsScreen
+import app.sereno.weather.ui.skin.LocalBarInk
+import app.sereno.weather.ui.skin.NavBar
+import app.sereno.weather.ui.skin.NavItem
+import app.sereno.weather.ui.skin.StyleSwitchHost
 import app.sereno.weather.ui.today.TodayScreen
-import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -104,182 +110,138 @@ fun SerenoApp(container: Container) {
         }
     }
 
-    val locationPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { viewModel.resolveLocation() }
-
-    SerenoTheme(
-        mood = state.mood,
-        themeMode = state.settings.themeMode,
-        reduceMotionOverride = state.settings.reduceMotion,
-    ) {
-        val atmosphere = Sereno.atmosphere
-        val view = LocalView.current
-
-        // System bar icons have to invert with the atmosphere, not with the
-        // system's light/dark setting: a clear night is dark even in light mode.
-        SideEffect {
-            val window = (view.context as? ComponentActivity)?.window ?: return@SideEffect
-            WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !atmosphere.dark
-                isAppearanceLightNavigationBars = !atmosphere.dark
-            }
+    // Asked right after location, once: a severe-weather warning that Android
+    // silently discards is worse than none, because people rely on it.
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        viewModel.resolveLocation()
+        if (granted.values.any { it } && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+    val askLocation: () -> Unit = {
+        locationPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+    }
 
-        val formatter = remember(state.settings, state.copy, state.bundle?.utcOffsetSeconds) {
-            Formatter(
-                settings = state.settings,
-                copy = state.copy,
-                utcOffsetSeconds = state.bundle?.utcOffsetSeconds ?: 0,
-            )
-        }
+    val update by container.updater.state.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(Unit) {
+        viewModel.onForeground()
+        onPauseOrDispose { }
+    }
 
-        BackHandler(enabled = navigator.overlays.isNotEmpty()) { navigator.pop() }
+    val scene = remember(state, nowEpoch) { state.scene(nowEpoch) }
+    val formatter = remember(state.settings, state.copy, state.bundle?.utcOffsetSeconds) {
+        Formatter(state.settings, state.copy, state.bundle?.utcOffsetSeconds ?: 0)
+    }
+    BackHandler(enabled = navigator.overlays.isNotEmpty() || navigator.tab != Tab.Today) {
+        if (!navigator.pop()) navigator.select(Tab.Today)
+    }
+    val scrolls = Tab.entries.associateWith { rememberScrollState() }
+    val covered = remember { mutableStateOf(false) }
 
-        CompositionLocalProvider(LocalChartAxes provides state.settings.chartAxes) {
-
-        val todayScroll = rememberScrollState()
-        val daysScroll = rememberScrollState()
-        val labScroll = rememberScrollState()
-
-        Box(Modifier.fillMaxSize()) {
-
-            AtmosphericBackdrop(
-                modifier = Modifier.fillMaxSize(),
-                parallax = (todayScroll.value / 1400f).coerceIn(0f, 1f),
-            )
-
-            TabHost(navigator.tab) { tab ->
-                when (tab) {
-                    Tab.Today -> TodayScreen(
-                        state = state,
-                        formatter = formatter,
-                        nowEpoch = nowEpoch,
-                        scrollState = todayScroll,
-                        onOpenPlaces = { navigator.push(Overlay.Places) },
-                        onOpenSettings = { navigator.push(Overlay.Settings) },
-                        onOpenDay = { navigator.push(Overlay.DayDetail(it)) },
-                    )
-
-                    Tab.Days -> DaysScreen(
-                        state = state,
-                        formatter = formatter,
-                        nowEpoch = nowEpoch,
-                        scrollState = daysScroll,
-                        onOpenDay = { navigator.push(Overlay.DayDetail(it)) },
-                    )
-
-                    Tab.Models -> LabScreen(
-                        state = state,
-                        formatter = formatter,
-                        nowEpoch = nowEpoch,
-                        scrollState = labScroll,
-                    )
-
-                    Tab.Map -> MapScreen(
-                        state = state,
-                        formatter = formatter,
-                        http = container.http,
-                        nowEpoch = nowEpoch,
-                    )
-                }
-            }
-
-            // Content scrolls under the rail, so it is faded out before it gets
-            // there. Without this the rail has to fight whatever happens to be
-            // passing behind it. The map draws its own scrim and is excluded.
-            if (navigator.tab != Tab.Map) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(132.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.55f to atmosphere.skyLow.copy(alpha = 0.72f),
-                                1f to atmosphere.skyLow.copy(alpha = 0.95f),
-                            ),
-                        ),
-                )
-            }
-
-            SerenoRail(
-                selected = navigator.tab,
-                copy = state.copy,
-                onSelect = { navigator.select(it) },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = Space.lg, start = Space.pageMargin, end = Space.pageMargin),
-            )
-
-            OverlayHost(navigator.current) { overlay ->
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(atmosphere.skyMid),
-                ) {
-                    AtmosphericBackdrop(Modifier.fillMaxSize())
-                    when (overlay) {
-                        is Overlay.DayDetail -> DayDetailScreen(
-                            bundle = state.bundle,
-                            dayEpoch = overlay.dayEpoch,
-                            formatter = formatter,
-                            copy = state.copy,
-                            nowEpoch = nowEpoch,
-                            onClose = { navigator.pop() },
-                        )
-
-                        Overlay.Places -> PlacesScreen(
-                            state = state,
-                            formatter = formatter,
-                            onClose = { navigator.pop() },
-                            onSearch = viewModel::search,
-                            onSelect = { viewModel.selectPlace(it); navigator.pop() },
-                            onAdd = { viewModel.addPlace(it); navigator.pop() },
-                            onRemove = viewModel::removePlace,
-                            onRequestLocation = {
-                                locationPermission.launch(
-                                    arrayOf(
-                                        Manifest.permission.ACCESS_COARSE_LOCATION,
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                    ),
+    SerenoTheme(state.mood, state.settings.themeMode, state.settings.style, state.settings.reduceMotion) {
+        AmbientClock {
+            CompositionLocalProvider(LocalChartAxes provides state.settings.chartAxes, LocalScene provides scene) {
+                StyleSwitchHost { switch ->
+                    BarIcons(navigator)
+                    Box(
+                        // A screen fully hidden by another has no reason to draw.
+                        Modifier.fillMaxSize().drawWithContent { if (!covered.value) drawContent() },
+                    ) {
+                        Scene(scroll = { scrolls.getValue(navigator.tab).value.toFloat() })
+                        TabHost(navigator.tab) { tab ->
+                            val scroll = scrolls.getValue(tab)
+                            val openDay = { epoch: Long -> navigator.push(Overlay.DayDetail(epoch)) }
+                            when (tab) {
+                                Tab.Today -> TodayScreen(
+                                    state = state, formatter = formatter, nowEpoch = nowEpoch, scrollState = scroll,
+                                    update = update.takeIf { it.pending != null && it.pending?.version != state.settings.skippedVersion },
+                                    installedVersion = container.updater.installedVersion,
+                                    onInstallUpdate = { viewModel.installUpdate() },
+                                    onSkipUpdate = { viewModel.skipUpdate() },
+                                    onOpenPlaces = { navigator.push(Overlay.Places) },
+                                    onOpenSettings = { navigator.push(Overlay.Settings) },
+                                    onOpenDay = openDay,
+                                    onOpenMap = { navigator.select(Tab.Map) },
+                                    onRefresh = viewModel::refresh,
+                                    onRequestLocation = askLocation,
+                                    onSwipePlace = viewModel::stepPlace,
                                 )
-                            },
-                        )
-
-                        Overlay.Settings -> SettingsScreen(
-                            state = state,
-                            onClose = { navigator.pop() },
-                            onTheme = viewModel::setTheme,
-                            onTemperatureUnit = viewModel::setTemperatureUnit,
-                            onSpeedUnit = viewModel::setSpeedUnit,
-                            onPrecipUnit = viewModel::setPrecipUnit,
-                            onPressureUnit = viewModel::setPressureUnit,
-                            onLanguage = viewModel::setLanguage,
-                            onReduceMotion = viewModel::setReduceMotion,
-                            onRainNotifications = viewModel::setRainNotifications,
-                            onSevereNotifications = viewModel::setSevereNotifications,
-                            onChartAxes = viewModel::setChartAxes,
-                            onDeveloperMode = viewModel::setDeveloperMode,
-                            onOpenDebug = { navigator.push(Overlay.Debug) },
-                        )
-
-                        Overlay.Debug -> DebugScreen(
-                            state = state,
-                            formatter = formatter,
-                            nowEpoch = nowEpoch,
-                            onClose = { navigator.pop() },
-                            onMockState = viewModel::setMockState,
-                            onClearCache = viewModel::clearCache,
-                            onRefresh = viewModel::refresh,
-                            cacheSize = { container.repository.cacheSizeBytes() },
+                                Tab.Days -> DaysScreen(state, formatter, nowEpoch, scroll, openDay, viewModel::refresh)
+                                Tab.Models -> LabScreen(state, formatter, nowEpoch, scroll)
+                                Tab.Map -> MapScreen(state, formatter, container.http, container.radarProvider, nowEpoch)
+                            }
+                        }
+                        NavBar(
+                            Tab.entries.map { NavItem(it.label(state.copy), it.glyph) }, navigator.tab.ordinal,
+                            { navigator.select(Tab.entries[it]) }, Modifier.align(Alignment.BottomCenter),
                         )
                     }
+                    OverlayHost(navigator.current, onCovered = { covered.value = it }) { overlay ->
+                        Box(
+                            Modifier.fillMaxSize()
+                                // Taps on empty paper must not reach the tab beneath.
+                                .pointerInput(Unit) { detectTapGestures { } },
+                        ) {
+                            Scene()
+                            val close: () -> Unit = { navigator.pop() }
+                            when (overlay) {
+                                is Overlay.DayDetail -> DayDetailScreen(state.bundle, overlay.dayEpoch, formatter, state.copy, nowEpoch, close)
+                                Overlay.Places -> PlacesScreen(
+                                    state = state, formatter = formatter, onClose = close, onSearch = viewModel::search,
+                                    onSelect = { viewModel.selectPlace(it); navigator.pop() },
+                                    onAdd = { viewModel.addPlace(it); navigator.pop() },
+                                    onRemove = viewModel::removePlace, onMove = viewModel::movePlace, onRequestLocation = askLocation,
+                                )
+                                Overlay.Settings -> SettingsScreen(
+                                    state, update, container.updater.installedVersion,
+                                    remember(viewModel) {
+                                        SettingsActions(
+                                            style = { at, style -> switch(at) { viewModel.setStyle(style) } },
+                                            theme = { viewModel.setTheme(it) }, temperature = { viewModel.setTemperatureUnit(it) },
+                                            speed = { viewModel.setSpeedUnit(it) }, precipitation = { viewModel.setPrecipUnit(it) },
+                                            pressure = { viewModel.setPressureUnit(it) }, language = { viewModel.setLanguage(it) },
+                                            reduceMotion = { viewModel.setReduceMotion(it) },
+                                            rainNotifications = { viewModel.setRainNotifications(it) },
+                                            severeNotifications = { viewModel.setSevereNotifications(it) },
+                                            chartAxes = { viewModel.setChartAxes(it) }, developerMode = { viewModel.setDeveloperMode(it) },
+                                            autoUpdate = { viewModel.setAutoUpdate(it) }, checkUpdate = { viewModel.checkForUpdate() },
+                                            installUpdate = { viewModel.installUpdate() }, openDebug = { navigator.push(Overlay.Debug) },
+                                        )
+                                    },
+                                    close,
+                                )
+                                Overlay.Debug -> DebugScreen(
+                                    state = state, formatter = formatter, nowEpoch = nowEpoch, onClose = close,
+                                    onMockState = viewModel::setMockState, onClearCache = viewModel::clearCache,
+                                    onRefresh = viewModel::refresh, cacheSize = { container.repository.cacheSizeBytes() },
+                                )
+                            }
+                        }
+                    }
+                    if (Sereno.style == DesignStyle.Phosphor) PhosphorGlass(Modifier.fillMaxSize())
                 }
             }
         }
+    }
+}
+
+/** Dark or light system icons, by what is actually behind them rather than by the system theme. */
+@Composable
+private fun BarIcons(navigator: Navigator) {
+    val a = Sereno.atmosphere
+    val view = LocalView.current
+    val onSheet by LocalBarInk.current
+    val dark = if (onSheet || navigator.tab == Tab.Map && navigator.current == null) a.panelDark else a.dark
+    val navDark = when (a.style) {
+        DesignStyle.Poster -> !a.dark
+        else -> a.panelDark
+    }
+    SideEffect {
+        val window = (view.context as? ComponentActivity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !navDark
         }
     }
 }

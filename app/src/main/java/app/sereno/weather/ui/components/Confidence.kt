@@ -2,13 +2,12 @@ package app.sereno.weather.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,213 +18,125 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.sereno.weather.design.Emphasis
-import app.sereno.weather.design.GapRow
+import androidx.compose.ui.unit.sp
+import app.sereno.weather.design.DesignStyle
+import app.sereno.weather.design.LocalAmbient
+import app.sereno.weather.design.LocalReveal
 import app.sereno.weather.design.SText
-import app.sereno.weather.design.SectionLabel
 import app.sereno.weather.design.Sereno
-import app.sereno.weather.design.Space
+import app.sereno.weather.design.scene.cut
 import app.sereno.weather.domain.model.Confidence
 import app.sereno.weather.domain.model.ConfidenceBand
 import app.sereno.weather.i18n.Copy
+import app.sereno.weather.ui.skin.Face
+import app.sereno.weather.ui.skin.Gauge
+import app.sereno.weather.ui.skin.RollingNumber
+import kotlin.math.sin
 
-/**
- * Maps a confidence band onto the data palette.
- *
- * These are not a traffic light. Low confidence is not an error and must not
- * look like one — it is simply information, and rendering it in alarm-red would
- * teach people to distrust the app rather than to read the uncertainty.
- */
+/** Uncertainty is information, not an error, so nothing here is alarm red. */
 @Composable
-fun confidenceColor(band: ConfidenceBand): Color {
-    val data = Sereno.data
-    return when (band) {
-        ConfidenceBand.VeryHigh -> data.positive
-        ConfidenceBand.High -> data.positive
-        ConfidenceBand.Moderate -> data.caution
-        ConfidenceBand.Low -> data.warning
-        ConfidenceBand.VeryLow -> data.warning
-    }
+fun confidenceColor(band: ConfidenceBand): Color = when (band) {
+    ConfidenceBand.VeryHigh, ConfidenceBand.High -> Sereno.data.positive
+    ConfidenceBand.Moderate -> Sereno.data.caution
+    ConfidenceBand.Low, ConfidenceBand.VeryLow -> Sereno.data.warning
 }
 
 /**
- * The full confidence display.
- *
- * The number is never shown alone. A percentage with no explanation is a
- * mystery; the sentence underneath — generated from which models agree about
- * what — is the part that actually earns the user's trust, and it is why this
- * component always reserves room for it.
+ * How far to trust the forecast, always with the sentence that says why. The
+ * number alone would teach nothing.
  */
 @Composable
-fun ConfidenceMeter(
-    confidence: Confidence,
-    copy: Copy,
-    modifier: Modifier = Modifier,
-    explanation: String? = null,
-    showHeader: Boolean = true,
-) {
+fun ConfidenceMeter(confidence: Confidence, copy: Copy, explanation: String?, footnote: String?) {
     val type = Sereno.type
-    val atmosphere = Sereno.atmosphere
-    val color = confidenceColor(confidence.band)
+    val a = Sereno.atmosphere
+    val band = copy.confidenceBand(confidence.band)
+    val colour = confidenceColor(confidence.band)
+    val seen = LocalReveal.current
+    val spoken = "${copy.forecastConfidence}: $band, ${confidence.percent}%"
+    val score by animateFloatAsState(if (seen.value > 0.2f) confidence.score else 0f, Sereno.motion.settle(), label = "confidence")
 
-    val described = "${copy.forecastConfidence}: ${copy.confidenceBand(confidence.band)}, ${confidence.percent}%"
-
-    Column(modifier.fillMaxWidth()) {
-        if (showHeader) {
-            SectionLabel(copy.forecastConfidence)
-            Spacer(Modifier.height(Space.lg))
-        }
-
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { contentDescription = described },
-        ) {
-            SText(
-                text = copy.confidenceBand(confidence.band),
-                style = type.title,
-                color = color,
-            )
-            Spacer(Modifier.weight(1f))
-            SText(
-                text = "${confidence.percent}%",
-                style = type.dataLarge,
-                emphasis = Emphasis.secondary,
-            )
-        }
-
-        Spacer(Modifier.height(Space.md))
-        ConfidenceTrack(
-            score = confidence.score,
-            color = color,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        if (explanation != null) {
-            Spacer(Modifier.height(Space.lg))
-            SText(
-                text = explanation,
-                style = type.body,
-                emphasis = Emphasis.secondary,
-            )
-        }
-
-        if (confidence.modelCount > 0) {
-            GapRow()
-            SText(
-                text = copy.t(
-                    "Basata su ${confidence.modelCount} modelli",
-                    "Based on ${confidence.modelCount} models",
-                ),
-                style = type.caption,
-                emphasis = Emphasis.tertiary,
-            )
-        }
-    }
-}
-
-/**
- * The confidence track.
- *
- * Five segments rather than a continuous bar, because confidence genuinely is
- * banded — the difference between 71% and 74% is noise, the difference between
- * "High" and "Moderate" is not. The partial fill of the final segment keeps the
- * precision available without implying it matters.
- */
-@Composable
-fun ConfidenceTrack(
-    score: Float,
-    color: Color,
-    modifier: Modifier = Modifier,
-    height: Dp = 3.dp,
-    segments: Int = 5,
-) {
-    val atmosphere = Sereno.atmosphere
-    val motion = Sereno.motion
-    val animated by animateFloatAsState(
-        targetValue = score.coerceIn(0f, 1f),
-        animationSpec = motion.draw(),
-        label = "confidenceFill",
-    )
-
-    Canvas(
-        modifier
-            .fillMaxWidth()
-            .height(height)
-            .clearAndSetSemantics { },
-    ) {
-        val gap = 3.dp.toPx()
-        val segmentWidth = (size.width - gap * (segments - 1)) / segments
-        val radius = CornerRadius(size.height / 2f)
-
-        repeat(segments) { index ->
-            val left = index * (segmentWidth + gap)
-            drawRoundRect(
-                color = atmosphere.ink(Emphasis.hairline),
-                topLeft = Offset(left, 0f),
-                size = Size(segmentWidth, size.height),
-                cornerRadius = radius,
-            )
-
-            // How much of this particular segment the score reaches into.
-            val segmentStart = index.toFloat() / segments
-            val fill = ((animated - segmentStart) * segments).coerceIn(0f, 1f)
-            if (fill > 0f) {
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(
-                        listOf(color.copy(alpha = 0.75f), color),
-                        startX = left,
-                        endX = left + segmentWidth,
-                    ),
-                    topLeft = Offset(left, 0f),
-                    size = Size(segmentWidth * fill, size.height),
-                    cornerRadius = radius,
+    Column(Modifier.fillMaxWidth()) {
+        when (Sereno.style) {
+            DesignStyle.Dials -> Row(Modifier.clearAndSetSemantics { contentDescription = spoken }, verticalAlignment = Alignment.CenterVertically) {
+                val d = Sereno.data
+                Gauge(
+                    confidence.percent.toDouble(),
+                    Face(0f, 100f, 25f, 5, start = 180f, sweep = 180f, zones = listOf(Triple(0f, 40f, d.warning), Triple(40f, 70f, d.caution), Triple(70f, 100f, d.positive)), unit = "%"),
+                    Modifier.width(132.dp), tremble = 0.8f,
                 )
+                Spacer(Modifier.width(18.dp))
+                Column { SText(band, style = type.title); SText("${confidence.percent}%", style = type.dataLarge, emphasis = 0.7f) }
+            }
+            DesignStyle.Poster -> Column(Modifier.clearAndSetSemantics { contentDescription = spoken }) {
+                RollingNumber("${confidence.percent}%", type.display.copy(fontSize = 150.sp, lineHeight = 132.sp), Modifier.offset(x = (-5).dp))
+                Canvas(Modifier.fillMaxWidth().height(26.dp)) {
+                    drawRect(a.ink, Offset(0f, size.height - 3f * density), Size(size.width, 3f * density))
+                    drawRect(a.accent, size = Size(size.width * score, size.height))
+                }
+                Spacer(Modifier.height(12.dp))
+                SText(band, style = type.title)
+            }
+            DesignStyle.Phosphor -> Column(Modifier.clearAndSetSemantics { contentDescription = spoken }) {
+                val filled = (score * 24).toInt()
+                SText("[" + "#".repeat(filled) + ".".repeat(24 - filled) + "] ${confidence.percent}%", style = type.bodyStrong, maxLines = 1)
+                SText(band.uppercase(), style = type.title)
+            }
+            DesignStyle.Papercut -> Column(Modifier.clearAndSetSemantics { contentDescription = spoken }) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    SText(band, Modifier.weight(1f), style = type.title, color = colour)
+                    SText("${confidence.percent}%", style = type.dataLarge)
+                }
+                Spacer(Modifier.height(8.dp))
+                Bunting(score, colour)
+            }
+            DesignStyle.Sky -> Column(Modifier.clearAndSetSemantics { contentDescription = spoken }) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    SText(band, Modifier.weight(1f), style = type.title, color = colour)
+                    RollingNumber("${confidence.percent}%", type.dataLarge)
+                }
+                Spacer(Modifier.height(12.dp))
+                val time = LocalAmbient.current
+                val moving = Sereno.motion.ambientEnabled
+                Canvas(Modifier.fillMaxWidth().height(12.dp)) {
+                    val r = CornerRadius(size.height / 2)
+                    drawRoundRect(a.ink, cornerRadius = r, alpha = 0.08f)
+                    val w = (size.width * score).coerceAtLeast(size.height)
+                    drawRoundRect(Brush.horizontalGradient(listOf(colour.copy(alpha = 0.55f), colour), 0f, w), size = Size(w, size.height), cornerRadius = r)
+                    // A slow glint travelling along the filled part.
+                    if (moving) {
+                        val x = ((time.value * 0.22f) % 1f) * (w + 90f * density) - 45f * density
+                        drawRoundRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.5f), Color.Transparent), x - 40f * density, x + 40f * density), size = Size(w, size.height), cornerRadius = r)
+                    }
+                }
             }
         }
+        if (explanation != null) { Spacer(Modifier.height(14.dp)); SText(explanation, style = type.body) }
+        if (footnote != null) { Spacer(Modifier.height(6.dp)); SText(footnote, style = type.caption, emphasis = 0.55f) }
     }
 }
 
-/**
- * The compact form, for list rows.
- *
- * Small enough to sit at the end of a daily row without competing with the
- * temperature, but still a real reading rather than a coloured dot.
- */
+/** A line of pennants: the coloured ones are how sure we are. */
 @Composable
-fun ConfidenceMicro(
-    confidence: Confidence,
-    copy: Copy,
-    modifier: Modifier = Modifier,
-    width: Dp = 26.dp,
-) {
-    val color = confidenceColor(confidence.band)
-    val description = "${copy.confidence} ${copy.confidenceBand(confidence.band)}"
-    Box(
-        modifier
-            .width(width)
-            .semantics { contentDescription = description },
-    ) {
-        ConfidenceTrack(
-            score = confidence.score,
-            color = color,
-            height = 2.5.dp,
-            segments = 4,
-        )
-    }
-}
-
-/** A single dot, for the very tightest spots. */
-@Composable
-fun ConfidenceDot(confidence: Confidence, modifier: Modifier = Modifier, size: Dp = 6.dp) {
-    val color = confidenceColor(confidence.band)
-    Canvas(modifier.size(size).clearAndSetSemantics { }) {
-        drawCircle(color.copy(alpha = 0.35f + confidence.score * 0.65f))
+private fun Bunting(score: Float, colour: Color) {
+    val a = Sereno.atmosphere
+    val time = LocalAmbient.current
+    val moving = Sereno.motion.ambientEnabled
+    Canvas(Modifier.fillMaxWidth().height(46.dp)) {
+        val n = 10
+        val w = size.width / n
+        fun sag(x: Float) = 6f * density + sin(x / size.width * Math.PI.toFloat()) * 9f * density
+        val string = Path().apply { moveTo(0f, sag(0f)); var x = 0f; while (x <= size.width) { lineTo(x, sag(x)); x += 8f } }
+        drawPath(string, a.ink, alpha = 0.6f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f * density))
+        for (i in 0 until n) {
+            val x0 = i * w + w * 0.12f
+            val x1 = (i + 1) * w - w * 0.12f
+            val flutter = if (moving) sin(time.value * 2.2f + i * 0.9f) * w * 0.1f else 0f
+            val flag = Path().apply { moveTo(x0, sag(x0)); lineTo(x1, sag(x1)); lineTo((x0 + x1) / 2 + flutter, sag((x0 + x1) / 2) + 25f * density); close() }
+            cut(flag, if (i < score * n) colour else app.sereno.weather.design.lerpColor(a.panel, a.ink, 0.14f), 2f)
+        }
     }
 }

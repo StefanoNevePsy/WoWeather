@@ -3,8 +3,10 @@ package app.sereno.weather.design
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Immutable
@@ -21,7 +23,7 @@ import androidx.compose.ui.unit.IntOffset
  *     slow, but anything on the critical path of a tap is under 200ms.
  */
 @Immutable
-class Motion(private val reduced: Boolean) {
+class Motion(private val reduced: Boolean, val style: DesignStyle = DesignStyle.Sky) {
 
     val reduceMotion: Boolean get() = reduced
 
@@ -32,7 +34,14 @@ class Motion(private val reduced: Boolean) {
     /** Layout position/size. */
     fun <T> settle(): FiniteAnimationSpec<T> =
         if (reduced) tween(0)
-        else spring(dampingRatio = 0.92f, stiffness = Spring.StiffnessMediumLow)
+        else when (style) {
+            // Each language has its own idea of what things weigh.
+            DesignStyle.Sky -> spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+            DesignStyle.Papercut -> spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessLow)
+            DesignStyle.Poster -> tween(240, easing = CubicBezierEasing(0.85f, 0f, 0.1f, 1f))
+            DesignStyle.Dials -> spring(dampingRatio = 0.42f, stiffness = 90f)
+            DesignStyle.Phosphor -> snap()
+        }
 
     fun offsetSettle(): FiniteAnimationSpec<IntOffset> =
         if (reduced) tween(0)
@@ -59,6 +68,16 @@ class Motion(private val reduced: Boolean) {
 
     /** Ambient, never-ending atmosphere motion (drifting light, rain). */
     val ambientEnabled: Boolean get() = !reduced
+
+    /** A block entering as it scrolls into view. */
+    fun reveal(): FiniteAnimationSpec<Float> = when {
+        reduced -> tween(0)
+        style == DesignStyle.Papercut -> spring(dampingRatio = 0.62f, stiffness = 140f)
+        style == DesignStyle.Poster -> tween(420, easing = CubicBezierEasing(0.85f, 0f, 0.1f, 1f))
+        style == DesignStyle.Dials -> spring(dampingRatio = 0.55f, stiffness = 120f)
+        style == DesignStyle.Phosphor -> tween(700, easing = LinearEasing)
+        else -> tween(720, easing = easeOut)
+    }
 
     /** Vertical travel for entering content, in dp. */
     val enterTravel: Float get() = if (reduced) 0f else 14f

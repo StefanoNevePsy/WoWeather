@@ -26,15 +26,23 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.sereno.weather.design.DesignStyle
 import app.sereno.weather.design.Emphasis
-import app.sereno.weather.design.GapRow
-import app.sereno.weather.design.GapSection
 import app.sereno.weather.design.Glyph
+import app.sereno.weather.design.LocalReveal
 import app.sereno.weather.design.SText
-import app.sereno.weather.design.SectionLabel
 import app.sereno.weather.design.Sereno
 import app.sereno.weather.design.Skeleton
 import app.sereno.weather.design.Space
+import app.sereno.weather.ui.components.MessageState
+import app.sereno.weather.ui.components.ScreenHeader
+import app.sereno.weather.ui.components.SegmentedControl
+import app.sereno.weather.ui.skin.Page
+import app.sereno.weather.ui.skin.Rule
+import app.sereno.weather.ui.skin.Section
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import app.sereno.weather.domain.model.ForecastBundle
 import app.sereno.weather.domain.model.HourPoint
 import app.sereno.weather.domain.model.WeatherModel
@@ -45,10 +53,6 @@ import app.sereno.weather.ui.Formatter
 import app.sereno.weather.ui.chart.LabMetric
 import app.sereno.weather.ui.chart.ModelComparisonChart
 import app.sereno.weather.ui.chart.ModelStyles
-import app.sereno.weather.ui.components.MessageState
-import app.sereno.weather.ui.components.ScreenHeader
-import app.sereno.weather.ui.components.SectionRule
-import app.sereno.weather.ui.components.SegmentedControl
 import kotlin.math.abs
 
 /**
@@ -76,90 +80,45 @@ fun LabScreen(
     val bundle = state.bundle
 
     var metric by remember { mutableStateOf(LabMetric.Temperature) }
-    var horizon by remember { mutableStateOf(48) }
+    var horizon by remember { mutableIntStateOf(48) }
     var selectedEpoch by remember { mutableStateOf<Long?>(null) }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .verticalScroll(scrollState)
-            .padding(horizontal = Space.pageMargin),
-    ) {
-        Spacer(Modifier.height(Space.sm))
-        ScreenHeader(
-            title = copy.forecastLab,
-            subtitle = state.selectedPlace?.name,
-        )
-
+    Page(scrollState, modifier, header = { ScreenHeader(copy.forecastLab, subtitle = state.selectedPlace?.name) }) {
         if (bundle == null) {
-            Spacer(Modifier.height(Space.blockGap))
-            Skeleton(Modifier.fillMaxWidth().height(210.dp))
-            Spacer(Modifier.height(Space.railClearance))
-            return@Column
+            Section(null) { Skeleton(Modifier.fillMaxWidth().height(240.dp)) }
+            return@Page
         }
-
         val seriesByModel = remember(bundle) {
             bundle.models.entries.mapNotNull { (apiId, series) ->
                 val model = WeatherModel.byApiId(apiId) ?: return@mapNotNull null
                 if (!series.available || series.hourly.isEmpty()) null else model to series.hourly
             }.toMap()
         }
-
         if (seriesByModel.size < 2) {
-            MessageState(
-                title = copy.t("Un solo modello qui", "Only one model here"),
-                body = copy.t(
-                    "Per questa località è disponibile un solo modello, quindi non c'è nulla da confrontare.",
-                    "Only one model covers this location, so there is nothing to compare.",
-                ),
-                glyph = Glyph.Info,
-            )
-            Spacer(Modifier.height(Space.railClearance))
-            return@Column
+            Section(null) {
+                MessageState(
+                    copy.t("Un solo modello qui", "Only one model here"),
+                    copy.t("Per questa località è disponibile un solo modello, quindi non c'è nulla da confrontare.", "Only one model covers this location, so there is nothing to compare."),
+                    glyph = Glyph.Info,
+                )
+            }
+            return@Page
         }
-
-        Spacer(Modifier.height(Space.blockGap))
-
-        SegmentedControl(
-            options = LabMetric.entries,
-            selected = metric,
-            label = { metricLabel(it, copy) },
-            onSelect = { metric = it; selectedEpoch = null },
-        )
-
-        Spacer(Modifier.height(Space.md))
-        SegmentedControl(
-            options = listOf(24, 48, 72, 120),
-            selected = horizon,
-            label = { copy.t("${it}h", "${it}h") },
-            onSelect = { horizon = it; selectedEpoch = null },
-        )
-
-        Spacer(Modifier.height(Space.xl))
-        ModelComparisonChart(
-            seriesByModel = seriesByModel,
-            metric = metric,
-            nowEpoch = nowEpoch,
-            hoursShown = horizon,
-            formatter = formatter,
-            selectedEpoch = selectedEpoch,
-            onSelect = { selectedEpoch = it },
-        )
-
-        Spacer(Modifier.height(Space.xl))
-        Legend(seriesByModel.keys.toList(), copy)
-
-        GapSection()
+        Section(copy.t("Modelli a confronto", "Models compared")) {
+            SegmentedControl(LabMetric.entries, metric, { metricLabel(it, copy) }, { metric = it; selectedEpoch = null })
+            Spacer(Modifier.height(18.dp))
+            ModelComparisonChart(
+                seriesByModel = seriesByModel, metric = metric, nowEpoch = nowEpoch, hoursShown = horizon,
+                formatter = formatter, selectedEpoch = selectedEpoch, onSelect = { selectedEpoch = it },
+            )
+            Spacer(Modifier.height(14.dp))
+            SegmentedControl(listOf(24, 48, 72, 120), horizon, { "$it h" }, { horizon = it; selectedEpoch = null }, height = 38.dp)
+            Spacer(Modifier.height(16.dp))
+            Legend(seriesByModel.keys.toList(), copy)
+        }
         AgreementReadout(bundle, seriesByModel, metric, selectedEpoch, nowEpoch, formatter, copy)
-
-        GapSection()
         WeightingExplainer(nowEpoch, selectedEpoch, copy)
-
-        GapSection()
         ModelCatalogue(bundle, copy)
-
-        Spacer(Modifier.height(Space.railClearance))
     }
 }
 
@@ -246,8 +205,7 @@ private fun AgreementReadout(
     val spread = values.maxOf { it.second } - values.minOf { it.second }
     val verdict = verdictFor(metric, spread, copy)
 
-    SectionLabel("${formatter.weekdayShort(epoch)} ${formatter.time(epoch)}")
-    Spacer(Modifier.height(Space.md))
+    Section("${formatter.weekdayShort(epoch)} ${formatter.time(epoch)}") {
 
     values.forEach { (model, value) ->
         Row(
@@ -267,18 +225,10 @@ private fun AgreementReadout(
     }
 
     Spacer(Modifier.height(Space.md))
-    SectionRule()
+    Rule()
     Spacer(Modifier.height(Space.md))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        SText(
-            text = "→",
-            style = Sereno.type.body,
-            emphasis = Emphasis.quaternary,
-        )
-        Spacer(Modifier.width(Space.sm))
-        SText(verdict.first, style = Sereno.type.bodyStrong, color = verdict.second)
-    }
-    GapRow()
+    SText(verdict.first, style = Sereno.type.headline, color = verdict.second)
+    Spacer(Modifier.height(4.dp))
     SText(
         text = if (selectedEpoch == null) {
             copy.t(
@@ -291,6 +241,7 @@ private fun AgreementReadout(
         style = Sereno.type.caption,
         emphasis = Emphasis.tertiary,
     )
+    }
 }
 
 /**
@@ -310,8 +261,7 @@ private fun WeightingExplainer(nowEpoch: Long, selectedEpoch: Long?, copy: Copy)
         .filter { it.second > 0.0 }
         .sortedByDescending { it.second }
 
-    SectionLabel(copy.t("Come viene pesata", "How it is weighted"))
-    Spacer(Modifier.height(Space.md))
+    Section(copy.t("Come viene pesata", "How it is weighted")) {
 
     SText(
         text = when (regime) {
@@ -353,30 +303,27 @@ private fun WeightingExplainer(nowEpoch: Long, selectedEpoch: Long?, copy: Copy)
             )
         }
     }
+    }
 }
 
 @Composable
 private fun WeightBar(weight: Float, modifier: Modifier = Modifier) {
-    val atmosphere = Sereno.atmosphere
-    Canvas(modifier.height(3.dp).clearAndSetSemantics { }) {
-        val radius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
-        drawRoundRect(atmosphere.ink(Emphasis.hairline), size = size, cornerRadius = radius)
-        drawRoundRect(
-            color = atmosphere.ink(Emphasis.secondary),
-            size = androidx.compose.ui.geometry.Size(size.width * weight.coerceIn(0f, 1f), size.height),
-            cornerRadius = radius,
-        )
+    val a = Sereno.atmosphere
+    val reveal = LocalReveal.current
+    Canvas(modifier.height(9.dp).clearAndSetSemantics { }) {
+        val round = if (a.style == DesignStyle.Sky || a.style == DesignStyle.Papercut) CornerRadius(size.height / 2f) else CornerRadius.Zero
+        drawRoundRect(a.ink, cornerRadius = round, alpha = 0.14f)
+        drawRoundRect(a.accent, size = Size(size.width * weight.coerceIn(0f, 1f) * reveal.value.coerceIn(0f, 1f), size.height), cornerRadius = round)
     }
 }
 
 /** Every model in the catalogue, with what it is and whether it reaches here. */
 @Composable
 private fun ModelCatalogue(bundle: ForecastBundle, copy: Copy) {
-    SectionLabel(copy.t("I modelli", "The models"))
-    Spacer(Modifier.height(Space.sm))
+    Section(copy.t("I modelli", "The models")) {
 
     WeatherModel.entries.forEachIndexed { index, model ->
-        if (index > 0) SectionRule()
+        if (index > 0) Rule()
         val availability = bundle.availability.firstOrNull { it.model == model }
         val available = availability?.available == true
 
@@ -406,6 +353,7 @@ private fun ModelCatalogue(bundle: ForecastBundle, copy: Copy) {
                 emphasis = Emphasis.quaternary,
             )
         }
+    }
     }
 }
 

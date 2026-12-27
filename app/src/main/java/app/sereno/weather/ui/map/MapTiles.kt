@@ -97,8 +97,13 @@ data class MapCamera(
         )
     }
 
-    fun zoomBy(factor: Float): MapCamera =
-        copy(zoom = (zoom + ln(factor.toDouble()) / ln(2.0))).clampedZoom()
+    /** Zooms around [focus], so what is under the fingers stays under them. */
+    fun zoomBy(factor: Float, focus: Offset, viewportWidth: Float, viewportHeight: Float): MapCamera {
+        val held = unproject(focus, viewportWidth, viewportHeight)
+        val zoomed = copy(zoom = zoom + ln(factor.toDouble()) / ln(2.0)).clampedZoom()
+        val now = zoomed.project(held, viewportWidth, viewportHeight)
+        return zoomed.panBy(focus - now)
+    }
 
     /** The geographic bounds currently visible. */
     fun bounds(viewportWidth: Float, viewportHeight: Float): GeoBounds {
@@ -113,8 +118,8 @@ data class MapCamera(
     }
 
     companion object {
-        const val MIN_ZOOM = 3.0
-        const val MAX_ZOOM = 11.0
+        const val MIN_ZOOM = 4.0
+        const val MAX_ZOOM = 14.0
     }
 }
 
@@ -135,131 +140,123 @@ data class GeoBounds(
     val latitudeSpan: Double get() = north - south
     val longitudeSpan: Double get() = east - west
 
-    /** True when [other] differs enough to be worth refetching the field for. */
-    fun differsMateriallyFrom(other: GeoBounds): Boolean {
-        val latShift = kotlin.math.abs(center().first - other.center().first)
-        val lonShift = kotlin.math.abs(center().second - other.center().second)
-        val spanRatio = latitudeSpan / other.latitudeSpan.coerceAtLeast(1e-6)
-        return latShift > latitudeSpan * 0.25 ||
-            lonShift > longitudeSpan * 0.25 ||
-            spanRatio < 0.7 || spanRatio > 1.4
-    }
+    /** The same area with a margin on every side. */
+    fun padded(share: Double) = GeoBounds(
+        south - latitudeSpan * share, west - longitudeSpan * share, north + latitudeSpan * share, east + longitudeSpan * share,
+    )
 
-    fun center(): Pair<Double, Double> = (south + north) / 2.0 to (west + east) / 2.0
+    /** Whether data fetched for [this] still serves a view of [view]: inside it, and not so small that the grid shows. */
+    fun serves(view: GeoBounds): Boolean =
+        view.south >= south && view.north <= north && view.west >= west && view.east <= east && view.latitudeSpan > latitudeSpan * 0.28
 }
 
 data class TileKey(val zoom: Int, val x: Int, val y: Int)
 
 /**
- * Where basemap tiles come from.
+ * Where tiles come from.
  *
- * Kept as an explicit, swappable thing after a hard lesson: the first release
- * used CARTO's public basemap endpoint, which started stamping "API KEY
- * REQUIRED" across every tile. Against a dark basemap that turned the whole map
- * black with a watermark over it. A tile provider is somebody else's service
- * and can change its terms overnight, so changing provider must be a one-line
- * edit and running without one must remain survivable.
+ * Kept swappable after a hard lesson: the first release used a public basemap
+ * that one day started stamping "API KEY REQUIRED" across every tile. Anything
+ * here can change its terms overnight, so replacing one is a single line and
+ * running without one stays survivable.
  */
-enum class BasemapStyle(val attribution: String) {
-    /**
-     * Esri's Gray Canvas, which is purpose-built as a backdrop for data. It is
-     * label-light and almost colourless, which is exactly what a precipitation
-     * field needs behind it — a full-colour street map would fight it.
-     */
-    EsriGrayCanvas("© Esri · OpenStreetMap contributors");
-
-    fun url(key: TileKey, dark: Boolean): String = when (this) {
-        EsriGrayCanvas -> {
-            val layer = if (dark) "World_Dark_Gray_Base" else "World_Light_Gray_Base"
-            // Note the y/x order: ArcGIS REST puts row before column, unlike the
-            // usual {z}/{x}/{y} slippy-map convention.
-            "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/" +
-                "$layer/MapServer/tile/${key.zoom}/${key.y}/${key.x}"
-        }
+object TileUrls {
+    /** Esri's Gray Canvas, made to sit behind data: almost colourless, no labels. Row before column. */
+    fun basemap(key: TileKey, dark: Boolean): String {
+        val layer = if (dark) "World_Dark_Gray_Base" else "World_Light_Gray_Base"
+        return "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/$layer/MapServer/tile/${key.zoom}/${key.y}/${key.x}"
     }
+
+    /** Meteosat Third Generation imagery, through EUMETSAT's public map service. */
+    fun eumetsat(layer: String, epochSeconds: Long, key: TileKey, transparent: Boolean = false): String {
+        val half = 20_037_508.342789244
+        val span = 2 * half / (1 shl key.zoom)
+        val west = -half + key.x * span
+        val north = half - key.y * span
+        val time = java.time.Instant.ofEpochSecond(epochSeconds).toString()
+        return "https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetMap&layers=$layer&styles=&crs=EPSG:3857" +
+            "&bbox=${fixed(west)},${fixed(north - span)},${fixed(west + span)},${fixed(north)}" +
+            "&width=512&height=512&format=${if (transparent) "image/png&transparent=true" else "image/jpeg"}&TIME=$time"
+    }
+
+    private fun fixed(v: Double) = "%.2f".format(java.util.Locale.US, v)
 }
 
-/** How the basemap is doing, so the UI can say something true about it. */
-enum class BasemapHealth { Idle, Loading, Ok, Failing }
+enum class LayerHealth { Loading, Ok, Failing }
 
 /**
- * Raster basemap tiles.
+ * A layer of raster tiles, held in memory over the shared disk cache.
  *
- * Tiles are kept in memory and backed by the shared OkHttp disk cache, and
- * in-flight loads are capped so that a fast pan cannot open fifty sockets at
- * once. Failures are counted rather than swallowed: the map reports when the
- * basemap is unavailable instead of silently showing an empty rectangle.
+ * Loads are capped so that a fast pan cannot open fifty sockets, and failures are
+ * counted, so the map can say a layer is missing instead of just looking empty.
  */
 class TileSource(
     private val http: Http,
     private val scope: CoroutineScope,
-    private val style: BasemapStyle = BasemapStyle.EsriGrayCanvas,
+    private val gate: Semaphore = Semaphore(6),
+    private val url: (TileKey) -> String,
 ) {
     private val tiles = mutableStateMapOf<TileKey, ImageBitmap>()
     private val inFlight = mutableSetOf<TileKey>()
     private val failed = mutableSetOf<TileKey>()
-    private val gate = Semaphore(6)
 
-    var loaded by mutableIntStateOf(0)
-        private set
-    var failures by mutableIntStateOf(0)
-        private set
+    /** What the last drawing needed. Requests for places already left behind are dropped, not queued. */
+    var visible: Set<TileKey> = emptySet()
 
-    val attribution: String get() = style.attribution
+    private var loaded by mutableIntStateOf(0)
+    private var failures by mutableIntStateOf(0)
 
-    val health: BasemapHealth
-        get() = when {
-            loaded > 0 -> BasemapHealth.Ok
-            failures >= 3 -> BasemapHealth.Failing
-            inFlight.isNotEmpty() -> BasemapHealth.Loading
-            else -> BasemapHealth.Idle
-        }
+    val health: LayerHealth
+        get() = if (loaded > 0) LayerHealth.Ok else if (failures >= 3) LayerHealth.Failing else LayerHealth.Loading
 
-    fun tile(key: TileKey, dark: Boolean): ImageBitmap? {
+    /** The tile, or null while it is on its way. */
+    fun tile(key: TileKey): ImageBitmap? {
         tiles[key]?.let { return it }
         if (key in inFlight || key in failed) return null
-
         inFlight += key
         scope.launch {
-            val bitmap = gate.withPermit { load(key, dark) }
+            val bitmap = gate.withPermit {
+                if (key !in visible) { inFlight -= key; return@launch }
+                load(key)
+            }
             inFlight -= key
             if (bitmap != null) {
+                if (tiles.size > MAX_TILES) tiles.keys.take(MAX_TILES / 3).forEach { tiles.remove(it) }
                 tiles[key] = bitmap
                 loaded += 1
-            } else {
-                failed += key
-                failures += 1
-            }
+            } else { failed += key; failures += 1 }
         }
         return null
     }
 
-    private suspend fun load(key: TileKey, dark: Boolean): ImageBitmap? = withContext(Dispatchers.IO) {
-        runCatching {
-            val bytes = http.getBytes(style.url(key, dark))
-            if (bytes.isEmpty()) return@runCatching null
+    /** What is already here, without asking for it. */
+    fun peek(key: TileKey): ImageBitmap? = tiles[key]
+
+    private suspend fun load(key: TileKey): ImageBitmap? = withContext(Dispatchers.IO) {
+        try {
+            val bytes = http.getBytes(url(key))
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-        }.getOrNull()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
 
-    /** Clears the failure memo so a pan back over a tile retries it. */
-    fun retryFailures() {
-        failed.clear()
-        failures = 0
-    }
-
-    fun memoryTileCount(): Int = tiles.size
+    private companion object { const val MAX_TILES = 90 }
 }
 
+/** The zoom level whose tiles are closest to one image pixel per screen pixel, never blurrier than 1.3x. */
+fun sharpLevel(camera: MapCamera, tilePixels: Int = 256, max: Int = 15): Int =
+    kotlin.math.ceil(camera.zoom - ln(tilePixels / 256.0) / ln(2.0) - 0.4).toInt().coerceIn(2, max)
+
 /** Which tiles cover the viewport at this camera. */
-fun visibleTiles(camera: MapCamera, viewportWidth: Float, viewportHeight: Float): List<Pair<TileKey, Offset>> {
-    val zoomLevel = camera.zoom.toInt().coerceIn(MapCamera.MIN_ZOOM.toInt(), MapCamera.MAX_ZOOM.toInt())
+fun visibleTiles(camera: MapCamera, viewportWidth: Float, viewportHeight: Float, zoomLevel: Int): List<Pair<TileKey, Offset>> {
     val tileCount = 1 shl zoomLevel
 
-    // Tiles are drawn at the integer zoom and scaled to the fractional one, so
+    // Tiles are drawn at an integer zoom and scaled to the fractional one, so
     // pinching is continuous rather than snapping between levels.
     val scale = 2.0.pow(camera.zoom - zoomLevel)
-    val tileScreenSize = (Mercator.TILE_SIZE * scale).toFloat()
 
     val centreX = Mercator.worldX(camera.center.longitude, zoomLevel.toDouble())
     val centreY = Mercator.worldY(camera.center.latitude, zoomLevel.toDouble())
@@ -285,9 +282,6 @@ fun visibleTiles(camera: MapCamera, viewportWidth: Float, viewportHeight: Float)
     return result
 }
 
-/** Screen size of one tile at the current fractional zoom. */
-fun tileScreenSize(camera: MapCamera): Float {
-    val zoomLevel = camera.zoom.toInt().coerceIn(MapCamera.MIN_ZOOM.toInt(), MapCamera.MAX_ZOOM.toInt())
-    val scale = 2.0.pow(camera.zoom - zoomLevel)
-    return (Mercator.TILE_SIZE * scale).toFloat()
-}
+/** Screen size of one tile of [zoomLevel] at the camera's fractional zoom. */
+fun tileScreenSize(camera: MapCamera, zoomLevel: Int): Float =
+    (Mercator.TILE_SIZE * 2.0.pow(camera.zoom - zoomLevel)).toFloat()

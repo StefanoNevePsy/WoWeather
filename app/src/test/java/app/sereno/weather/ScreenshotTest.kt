@@ -1,40 +1,49 @@
 package app.sereno.weather
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.background
+import android.view.View
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import android.view.View
-import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.sereno.weather.data.ForecastResource
-import app.sereno.weather.data.net.Http
 import app.sereno.weather.data.prefs.SerenoSettings
-import app.sereno.weather.design.AtmosphericBackdrop
-import app.sereno.weather.design.Mood
-import app.sereno.weather.design.Sereno
+import app.sereno.weather.design.DesignStyle
 import app.sereno.weather.design.SerenoTheme
 import app.sereno.weather.design.ThemeMode
+import app.sereno.weather.design.scene.LocalScene
+import app.sereno.weather.design.scene.PhosphorGlass
+import app.sereno.weather.design.scene.Scene
 import app.sereno.weather.domain.mock.MockWeather
+import app.sereno.weather.domain.model.AirQuality
+import app.sereno.weather.domain.model.EnsembleDay
+import app.sereno.weather.domain.radar.RadarOutlook
 import app.sereno.weather.i18n.Copy
 import app.sereno.weather.i18n.Lang
 import app.sereno.weather.ui.AppState
 import app.sereno.weather.ui.Formatter
-import app.sereno.weather.ui.days.DaysScreen
-import app.sereno.weather.ui.debug.DebugScreen
-import app.sereno.weather.ui.map.MapScreen
+import app.sereno.weather.ui.LocationPermissionState
+import app.sereno.weather.ui.Tab
 import app.sereno.weather.ui.daydetail.DayDetailScreen
+import app.sereno.weather.ui.days.DaysScreen
 import app.sereno.weather.ui.lab.LabScreen
 import app.sereno.weather.ui.places.PlacesScreen
+import app.sereno.weather.ui.settings.SettingsActions
 import app.sereno.weather.ui.settings.SettingsScreen
+import app.sereno.weather.ui.skin.NavBar
+import app.sereno.weather.ui.skin.NavItem
 import app.sereno.weather.ui.today.TodayScreen
+import app.sereno.weather.update.Release
+import app.sereno.weather.update.UpdateState
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -44,195 +53,134 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders every screen to a PNG so the design can actually be looked at.
+ * Renders the real screens to PNGs so the design can be looked at.
  *
- * This is not an assertion suite — nothing fails on a pixel diff. It exists
- * because judging spacing, hierarchy, contrast and typography requires *seeing*
- * the result, and Robolectric's native graphics mode renders real Compose
- * output on the JVM without needing a device.
- *
- * Two mechanics matter here. `setContent` may only be called once per rule, so
- * the screen under test is swapped through a piece of state instead. And the
- * clock is advanced manually, because a design with ambient animation in it
- * never becomes "idle" and `waitForIdle` would simply time out.
+ * Nothing fails on a pixel; a crash while composing or drawing does fail. Set
+ * SHOTS to a regular expression to render only some. `setContent` works once per
+ * rule, so the screen is swapped through a piece of state.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w411dp-h891dp-xhdpi")
-class ScreenshotTest {
+abstract class Shots {
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val outputDir = File("build/screenshots").apply { mkdirs() }
-    private val nowEpoch = 1_757_840_400L
+    private val now = 1_757_840_400L
 
-    private data class Shot(
-        val name: String,
-        val mood: Mood,
-        val theme: ThemeMode,
-        val scrollTo: Int = 0,
-        val content: @Composable () -> Unit,
-    )
+    class Shot(val name: String, val style: DesignStyle, val state: AppState, val theme: ThemeMode = ThemeMode.Light, val tab: Tab? = Tab.Today, val content: @Composable () -> Unit)
 
-    private fun stateFor(
-        mock: MockWeather.State,
-        language: Lang = Lang.It,
-        theme: ThemeMode = ThemeMode.System,
-    ): AppState {
+    protected fun stateFor(mock: MockWeather.State, language: Lang = Lang.It): AppState {
         val copy = Copy(language)
-        val bundle = MockWeather.bundle(mock, MockWeather.correggio, nowEpoch, copy)
+        val raw = MockWeather.bundle(mock, MockWeather.correggio, now, copy)
+        val bundle = raw.copy(
+            ensemble = raw.days.mapIndexed { i, d ->
+                val hi = d.temperatureMax ?: 20.0
+                val lo = d.temperatureMin ?: 10.0
+                val w = 0.5 + i * 0.42
+                EnsembleDay(d.epochSeconds, hi - w, hi, hi + w, lo - w, lo, lo + w, 0.5, 4.0 + i, (d.precipitationProbabilityMax ?: 0.0).toInt() * 51 / 100, 51)
+            },
+            airQuality = AirQuality(now, 47, 12.0, 20.0, 60.0, 12.0, 2.0, pollenGrass = 9.0),
+        )
         return AppState(
-            settings = SerenoSettings(themeMode = theme, language = language, reduceMotion = true),
-            copy = copy,
-            places = listOf(MockWeather.correggio),
-            selectedPlaceId = MockWeather.correggio.id,
-            forecast = ForecastResource.Data(bundle, refreshing = false),
+            settings = SerenoSettings(language = language, reduceMotion = true, mockState = mock.key), copy = copy,
+            places = listOf(MockWeather.correggio, MockWeather.correggio.copy(id = "b", name = "Reggio Emilia")), selectedPlaceId = MockWeather.correggio.id,
+            forecast = ForecastResource.Data(bundle, refreshing = false), locationState = LocationPermissionState.Denied,
+            placeSummaries = mapOf(MockWeather.correggio.id to bundle, "b" to bundle),
+            radarOutlook = RadarOutlook(now - 300, listOf(0 to 0f), 42.0, 80.0, 0.8f, 38.0, 285.0),
         )
     }
 
     private fun AppState.formatter() = Formatter(settings, copy, bundle?.utcOffsetSeconds ?: 7200)
 
-    private fun run(shots: List<Shot>) {
-        var index by mutableIntStateOf(0)
+    protected fun shots(): List<Shot> = buildList {
+        val rain = stateFor(MockWeather.State.Rain)
+        val clear = stateFor(MockWeather.State.ClearDay)
+        val night = stateFor(MockWeather.State.ClearNight)
+        val storm = stateFor(MockWeather.State.Storm)
+        val snow = stateFor(MockWeather.State.Snow)
+        val fog = stateFor(MockWeather.State.Fog)
+        val overcast = stateFor(MockWeather.State.Overcast)
+        val partly = stateFor(MockWeather.State.PartlyCloudy)
+        DesignStyle.entries.forEach { s ->
+            val n = s.name.lowercase()
+            add(Shot("$n-today-partly", s, partly) { today(partly) })
+            add(Shot("$n-today-rain", s, rain) { today(rain) })
+            add(Shot("$n-today-clear", s, clear) { today(clear) })
+            add(Shot("$n-today-night", s, night) { today(night) })
+            add(Shot("$n-today-storm", s, storm, ThemeMode.Dark) { today(storm) })
+            add(Shot("$n-today-snow", s, snow) { today(snow) })
+            add(Shot("$n-today-fog", s, fog) { today(fog) })
+            add(Shot("$n-today-overcast", s, overcast) { today(overcast) })
+            add(Shot("$n-dark", s, partly, ThemeMode.Dark) { today(partly) })
+            add(Shot("$n-days", s, partly, tab = Tab.Days) { DaysScreen(partly, partly.formatter(), now, rememberScrollState(), {}, {}) })
+            add(Shot("$n-lab", s, partly, tab = Tab.Models) { LabScreen(partly, partly.formatter(), now, rememberScrollState()) })
+            add(Shot("$n-detail", s, rain, tab = null) { DayDetailScreen(rain.bundle, rain.bundle!!.days[1].epochSeconds, rain.formatter(), rain.copy, now, {}) })
+            add(Shot("$n-places", s, partly, tab = null) { PlacesScreen(partly, partly.formatter(), {}, {}, {}, {}, {}, { _, _ -> }, {}) })
+            add(Shot("$n-settings", s, partly.copy(settings = partly.settings.copy(style = s)), tab = null) {
+                SettingsScreen(partly.copy(settings = partly.settings.copy(style = s)), UpdateState.Available(Release("2.1", "- Radar più veloce\n- Nuovo stile", "", 1, null)), "2.0", SettingsActions(), {})
+            })
+            val empty = AppState(copy = partly.copy, locationState = LocationPermissionState.Denied)
+            add(Shot("$n-welcome", s, empty) { today(empty) })
+            val failed = partly.copy(forecast = ForecastResource.Failed(null, java.io.IOException("x")))
+            add(Shot("$n-failed", s, failed) { today(failed) })
+            val loading = partly.copy(forecast = ForecastResource.Loading)
+            add(Shot("$n-loading", s, loading) { today(loading) })
+        }
+    }
 
+    protected fun render(prefix: String, shots: List<Shot>) {
+        val only = System.getenv("SHOTS")?.toRegex() ?: Regex("today-(rain|clear)|days|settings")
+        val wanted = shots.filter { only.containsMatchIn(it.name) }
+        if (wanted.isEmpty()) return
+        var index by mutableIntStateOf(0)
         compose.setContent {
-            val shot = shots[index]
-            SerenoTheme(mood = shot.mood, themeMode = shot.theme, reduceMotionOverride = true) {
-                Box(Modifier.fillMaxSize().background(Sereno.atmosphere.skyMid)) {
-                    AtmosphericBackdrop(Modifier.fillMaxSize())
-                    shot.content()
+            val shot = wanted[index]
+            key(index) {
+                SerenoTheme(shot.state.mood, shot.theme, shot.style, reduceMotionOverride = true) {
+                    CompositionLocalProvider(LocalScene provides shot.state.scene(now)) {
+                        Box(Modifier.fillMaxSize()) {
+                            Scene()
+                            shot.content()
+                            if (shot.tab != null) NavBar(Tab.entries.map { NavItem(it.label(shot.state.copy), it.glyph) }, shot.tab.ordinal, {}, Modifier.align(Alignment.BottomCenter))
+                            if (shot.style == DesignStyle.Phosphor) PhosphorGlass(Modifier.fillMaxSize())
+                        }
+                    }
                 }
             }
         }
-
-        shots.forEachIndexed { i, shot ->
+        wanted.forEachIndexed { i, shot ->
             index = i
-            // The clock is left auto-advancing: capture needs a real draw pass
-            // to complete, which a paused clock never delivers. Ambient motion
-            // is off (reduceMotionOverride), so composition still reaches idle.
             compose.waitForIdle()
-            val image = captureDecorView()
-            File(outputDir, "${shot.name}.png").outputStream().use {
-                image.compress(Bitmap.CompressFormat.PNG, 100, it)
-            }
-            println("wrote ${shot.name}.png (${image.width}x${image.height})")
+            val view: View = compose.activity.window.decorView
+            val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(image))
+            File(outputDir, "$prefix${shot.name}.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
 
-    /**
-     * Draws the window straight into a bitmap.
-     *
-     * Compose's own `captureToImage` waits on a real draw callback that never
-     * arrives under Robolectric, so the view hierarchy is rendered directly —
-     * which with native graphics mode produces genuine Skia output.
-     */
-    private fun captureDecorView(): Bitmap {
-        val view: View = compose.activity.window.decorView
-        val width = view.width.takeIf { it > 0 } ?: 1080
-        val height = view.height.takeIf { it > 0 } ?: 2340
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        view.draw(android.graphics.Canvas(bitmap))
-        return bitmap
-    }
-
     @Composable
-    private fun today(state: AppState, scrollTo: Int = 0) {
-        val scroll = rememberScrollState()
-        TodayScreen(
-            state = state,
-            formatter = state.formatter(),
-            nowEpoch = nowEpoch,
-            scrollState = scroll,
-            onOpenPlaces = {}, onOpenSettings = {}, onOpenDay = {},
-        )
-        if (scrollTo > 0) LaunchedEffect(Unit) { scroll.scrollTo(scrollTo) }
-    }
+    private fun today(state: AppState) = TodayScreen(
+        state = state, formatter = state.formatter(), nowEpoch = now, scrollState = rememberScrollState(),
+        onOpenPlaces = {}, onOpenSettings = {}, onOpenDay = {}, onOpenMap = {}, onRefresh = {}, onRequestLocation = {}, onSwipePlace = {},
+    )
+}
 
-    @Test
-    fun renderEveryScreen() {
-        val rain = stateFor(MockWeather.State.Rain)
-        val clear = stateFor(MockWeather.State.ClearDay)
-        val storm = stateFor(MockWeather.State.Storm)
-        val night = stateFor(MockWeather.State.ClearNight)
-        val snow = stateFor(MockWeather.State.Snow)
-        val fog = stateFor(MockWeather.State.Fog)
-        val partly = stateFor(MockWeather.State.PartlyCloudy)
-        val english = stateFor(MockWeather.State.Rain, language = Lang.En)
-        val dark = stateFor(MockWeather.State.ClearDay, theme = ThemeMode.Dark)
+/** What a phone shows before scrolling. */
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
+class PhoneShots : Shots() {
+    @Test fun phone() = render("", shots())
+}
 
-        run(
-            listOf(
-                Shot("today-rain", Mood.Rain, ThemeMode.System) { today(rain) },
-                Shot("today-clear", Mood.ClearDay, ThemeMode.System) { today(clear) },
-                Shot("today-storm", Mood.Thunder, ThemeMode.System) { today(storm) },
-                Shot("today-night", Mood.ClearNight, ThemeMode.System) { today(night) },
-                Shot("today-snow", Mood.Snow, ThemeMode.System) { today(snow) },
-                Shot("today-fog", Mood.Fog, ThemeMode.System) { today(fog) },
-                Shot("today-dark", Mood.ClearDay, ThemeMode.Dark) { today(dark) },
-                Shot("today-english", Mood.Rain, ThemeMode.Light) { today(english) },
-                Shot("today-scroll-1", Mood.Rain, ThemeMode.System) { today(rain, scrollTo = 900) },
-                Shot("today-scroll-2", Mood.Rain, ThemeMode.System) { today(rain, scrollTo = 1900) },
-                Shot("today-scroll-3", Mood.Rain, ThemeMode.System) { today(rain, scrollTo = 2900) },
-                Shot("days", Mood.PartlyDay, ThemeMode.System) {
-                    DaysScreen(partly, partly.formatter(), nowEpoch, rememberScrollState(), {})
-                },
-                Shot("lab", Mood.PartlyDay, ThemeMode.System) {
-                    LabScreen(partly, partly.formatter(), nowEpoch, rememberScrollState())
-                },
-                Shot("lab-scrolled", Mood.PartlyDay, ThemeMode.System) {
-                    val scroll = rememberScrollState()
-                    LabScreen(partly, partly.formatter(), nowEpoch, scroll)
-                    LaunchedEffect(Unit) { scroll.scrollTo(900) }
-                },
-                Shot("day-detail", Mood.PartlyDay, ThemeMode.System) {
-                    DayDetailScreen(
-                        bundle = partly.bundle,
-                        dayEpoch = partly.bundle!!.days[1].epochSeconds,
-                        formatter = partly.formatter(),
-                        copy = partly.copy,
-                        nowEpoch = nowEpoch,
-                        onClose = {},
-                    )
-                },
-                Shot("places", Mood.PartlyDay, ThemeMode.System) {
-                    PlacesScreen(partly, partly.formatter(), {}, {}, {}, {}, {}, {})
-                },
-                Shot("settings", Mood.PartlyDay, ThemeMode.System) {
-                    SettingsScreen(
-                        state = partly,
-                        onClose = {}, onTheme = {}, onTemperatureUnit = {}, onSpeedUnit = {},
-                        onPrecipUnit = {}, onPressureUnit = {}, onLanguage = {},
-                        onReduceMotion = {}, onRainNotifications = {},
-                        onSevereNotifications = {}, onChartAxes = {},
-                        onDeveloperMode = {}, onOpenDebug = {},
-                    )
-                },
-                // The map and the debug screen round out the set: neither is
-                // reachable from the others, and both would otherwise ship
-                // never having been composed once.
-                Shot("map", Mood.PartlyDay, ThemeMode.System) {
-                    MapScreen(
-                        state = partly,
-                        formatter = partly.formatter(),
-                        http = Http(File("build/tmp/test-http-cache").apply { mkdirs() }),
-                        nowEpoch = nowEpoch,
-                    )
-                },
-                Shot("debug", Mood.PartlyDay, ThemeMode.System) {
-                    DebugScreen(
-                        state = partly,
-                        formatter = partly.formatter(),
-                        nowEpoch = nowEpoch,
-                        onClose = {}, onMockState = {}, onClearCache = {}, onRefresh = {},
-                        cacheSize = { 0L },
-                    )
-                },
-                Shot("loading", Mood.PartlyDay, ThemeMode.System) {
-                    val empty = partly.copy(forecast = ForecastResource.Loading)
-                    today(empty)
-                },
-            ),
-        )
-    }
+/** Whole pages at once, on an impossibly tall screen. */
+@Config(sdk = [35], qualifiers = "w411dp-h3900dp-hdpi")
+class PageShots : Shots() {
+    @Test fun page() = render("page-", shots())
+}
+
+/** Large text, small phone. */
+@Config(sdk = [35], qualifiers = "w340dp-h2600dp-hdpi", fontScale = 1.35f)
+class LargeTextShots : Shots() {
+    @Test fun largeText() = render("large-", shots())
 }

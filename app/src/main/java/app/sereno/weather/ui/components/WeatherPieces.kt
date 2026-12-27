@@ -1,7 +1,6 @@
 package app.sereno.weather.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,89 +14,40 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import app.sereno.weather.design.DesignStyle
 import app.sereno.weather.design.Emphasis
 import app.sereno.weather.design.Glyph
+import app.sereno.weather.design.LocalAmbient
+import app.sereno.weather.design.LocalReveal
 import app.sereno.weather.design.Pressable
-import app.sereno.weather.design.Rule
 import app.sereno.weather.design.SGlyph
 import app.sereno.weather.design.SText
 import app.sereno.weather.design.Sereno
 import app.sereno.weather.design.Space
-import app.sereno.weather.design.Stroke
 import app.sereno.weather.design.WeatherGlyph
+import app.sereno.weather.design.fract
+import app.sereno.weather.design.scene.cut
+import app.sereno.weather.domain.model.AlertKind
 import app.sereno.weather.domain.model.AlertSeverity
 import app.sereno.weather.domain.model.BlendedDay
-import app.sereno.weather.domain.model.Nowcast
-import app.sereno.weather.domain.model.NowcastKind
 import app.sereno.weather.domain.model.WeatherAlert
+import app.sereno.weather.domain.model.WeatherCodes
 import app.sereno.weather.i18n.Copy
 import app.sereno.weather.ui.Formatter
-
-/**
- * The nowcast line: the answer to "is it about to rain?".
- *
- * This sits directly under the hero because for daily use it is the single most
- * valuable sentence in the app. It is phrased as a range and never as an exact
- * minute — the underlying data cannot support a claim like "in 47 minutes", and
- * pretending otherwise is how a weather app loses trust in one afternoon.
- */
-@Composable
-fun NowcastLine(
-    nowcast: Nowcast?,
-    copy: Copy,
-    modifier: Modifier = Modifier,
-) {
-    if (nowcast == null || nowcast.kind == NowcastKind.Unknown) return
-    val data = Sereno.data
-    val type = Sereno.type
-
-    val text = when (nowcast.kind) {
-        NowcastKind.Dry -> copy.noRainFor(nowcast.horizonHours)
-        NowcastKind.StartingSoon -> copy.rainStartingIn(
-            nowcast.startMinutesLow ?: 0,
-            nowcast.startMinutesHigh ?: 0,
-            nowcast.isSnow,
-        )
-        NowcastKind.Stopping -> copy.rainStoppingIn(
-            nowcast.endMinutesLow ?: 0,
-            nowcast.endMinutesHigh ?: 0,
-        )
-        NowcastKind.Ongoing -> if (nowcast.isSnow) copy.snowingNow else copy.rainingNow
-        NowcastKind.Intermittent -> copy.intermittentFor(nowcast.horizonHours)
-        NowcastKind.Unknown -> return
-    }
-
-    val wet = nowcast.kind != NowcastKind.Dry
-    val accent = if (wet) data.precip else Sereno.atmosphere.ink
-
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SGlyph(
-            glyph = if (wet) Glyph.Droplet else Glyph.Check,
-            size = 16.dp,
-            tint = accent,
-            emphasis = if (wet) 1f else Emphasis.tertiary,
-        )
-        Spacer(Modifier.width(Space.md))
-        SText(
-            text = text,
-            style = type.bodyStrong,
-            emphasis = if (wet) Emphasis.primary else Emphasis.secondary,
-        )
-    }
-}
 
 /**
  * A weather warning.
@@ -129,12 +79,7 @@ fun AlertRow(
                 contentDescription = "${copy.severity(alert.severity)}. ${alert.headline}. ${alert.detail}"
             },
     ) {
-        Box(
-            Modifier
-                .width(2.dp)
-                .heightIn(min = 44.dp)
-                .background(color.copy(alpha = 0.85f)),
-        )
+        AlertMark(alert.kind, color)
         Spacer(Modifier.width(Space.lg))
         Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -145,34 +90,57 @@ fun AlertRow(
                 )
                 Spacer(Modifier.width(Space.sm))
                 SText(
-                    text = alert.headline,
-                    style = Sereno.type.label,
-                    emphasis = Emphasis.tertiary,
+                    text = copy.alertKind(alert.kind),
+                    style = Sereno.type.bodyStrong,
                 )
             }
+            SText(
+                "${formatter.weekdayShort(alert.startEpoch)} ${formatter.time(alert.startEpoch)} – ${formatter.weekdayShort(alert.endEpoch)} ${formatter.time(alert.endEpoch)}",
+                style = Sereno.type.caption, emphasis = 0.6f,
+            )
             Spacer(Modifier.height(4.dp))
             SText(alert.detail, style = Sereno.type.body, emphasis = Emphasis.secondary)
-            if (alert.derived) {
-                Spacer(Modifier.height(2.dp))
-                SText(
-                    text = copy.t(
-                        "Derivata dai modelli · non è un'allerta ufficiale",
-                        "Derived from the models · not an official warning",
-                    ),
-                    style = Sereno.type.caption,
-                    emphasis = Emphasis.quaternary,
-                )
-            }
+            Spacer(Modifier.height(2.dp))
+            SText(
+                if (alert.derived) copy.t("Dedotta dai modelli, non emessa da un ente", "Worked out from the models, not issued by anyone")
+                else copy.t("${alert.issuer}. Avviso meteorologico, distinto dalle allerte della Protezione Civile", "${alert.issuer}. A weather warning, separate from civil-protection alerts"),
+                style = Sereno.type.caption, emphasis = 0.55f,
+            )
         }
     }
 }
 
+/** The warning's own symbol on a patch of its colour, pulsing gently. */
+@Composable
+private fun AlertMark(kind: AlertKind, colour: Color) {
+    val time = LocalAmbient.current
+    val moving = Sereno.motion.ambientEnabled
+    val square = Sereno.style == DesignStyle.Poster || Sereno.style == DesignStyle.Phosphor
+    val ink = inkOn(colour)
+    Box(
+        Modifier.size(42.dp).drawBehind {
+            if (moving) {
+                val p = fract(time.value * 0.45f)
+                if (!square) drawCircle(colour, size.minDimension / 2 * (1f + 0.28f * p), alpha = 0.35f * (1f - p))
+            }
+            if (square) drawRect(colour) else drawCircle(colour)
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        val glyph = when (kind) {
+            AlertKind.Thunderstorm, AlertKind.Hail -> Glyph.Lightning
+            AlertKind.Wind -> Glyph.Wind
+            AlertKind.Rain -> Glyph.Umbrella
+            AlertKind.Heat, AlertKind.Cold -> Glyph.Thermometer
+            else -> Glyph.Warning
+        }
+        SGlyph(glyph, size = 21.dp, tint = ink, emphasis = 1f)
+    }
+}
+
 /**
- * One day in the forecast list.
- *
- * The temperature bar is the part that earns its place: each day's range is
- * drawn against the *whole period's* range, so a glance down the column shows
- * which days are the warm ones without reading a single number.
+ * One day in the forecast list: its range drawn against the range of the whole
+ * period, so the warm days stand out before any number is read.
  */
 @Composable
 fun DailyRow(
@@ -183,249 +151,95 @@ fun DailyRow(
     periodMin: Double,
     periodMax: Double,
     modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    showConfidence: Boolean = true,
+    onClick: () -> Unit,
 ) {
     val type = Sereno.type
     val data = Sereno.data
+    val grow = LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
     val probability = day.precipitationProbabilityMax
-
-    val description = buildString {
-        append(label)
-        append(", ")
-        append(copy.conditionName(app.sereno.weather.domain.model.WeatherCodes.condition(day.weatherCode)))
-        append(", ")
-        append(copy.high); append(" "); append(formatter.temperature(day.temperatureMax))
-        append(", ")
-        append(copy.low); append(" "); append(formatter.temperature(day.temperatureMin))
-    }
-
-    val content: @Composable () -> Unit = {
+    val spoken = listOf(
+        label, copy.conditionName(WeatherCodes.condition(day.weatherCode)),
+        "${copy.high} ${formatter.temperature(day.temperatureMax)}", "${copy.low} ${formatter.temperature(day.temperatureMin)}",
+        "${copy.confidence} ${copy.confidenceBand(day.confidence.band)}",
+    ).joinToString(", ")
+    Pressable(onClick, modifier.fillMaxWidth(), pressScale = 0.99f, onClickLabel = label) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 54.dp)
-                .semantics { contentDescription = description },
+            Modifier.fillMaxWidth().heightIn(min = 60.dp).clearAndSetSemantics { contentDescription = spoken },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.width(94.dp)) {
-                SText(label, style = type.body, maxLines = 1)
-                if (probability != null && probability >= 15) {
-                    Spacer(Modifier.height(1.dp))
-                    SText(
-                        formatter.percent(probability),
-                        style = type.dataSmall,
-                        color = data.probability,
-                        emphasis = 0.9f,
-                    )
+            Column(Modifier.width((if (Sereno.style == DesignStyle.Dials) 108.dp else 92.dp) * grow)) {
+                SText(label, style = type.bodyStrong, maxLines = 1)
+                if (probability != null && probability >= 15) SText(
+                    formatter.percent(probability) + if ((day.precipitationSum ?: 0.0) >= 0.5) " · ${formatter.precipitation(day.precipitationSum)}" else "",
+                    style = type.caption, color = data.precip, maxLines = 2,
+                )
+            }
+            WeatherGlyph(day.weatherCode, true, size = 31.dp)
+            Spacer(Modifier.width(8.dp))
+            SText(formatter.temperature(day.temperatureMin), Modifier.width(38.dp * grow), style = type.data, emphasis = 0.6f, textAlign = TextAlign.End, maxLines = 1)
+            Spacer(Modifier.width(9.dp))
+            RangeBar(day, periodMin, periodMax, Modifier.weight(1f))
+            Spacer(Modifier.width(9.dp))
+            SText(formatter.temperature(day.temperatureMax), Modifier.width(38.dp * grow), style = type.data, maxLines = 1)
+            ConfidenceBars(day.confidence.score)
+        }
+    }
+}
+
+/** Signal bars: a familiar way to say how good the information is. */
+@Composable
+fun ConfidenceBars(score: Float, modifier: Modifier = Modifier) {
+    val a = Sereno.atmosphere
+    val reveal = LocalReveal.current
+    val lit = when { score >= 0.8f -> 4; score >= 0.62f -> 3; score >= 0.42f -> 2; else -> 1 }
+    Canvas(modifier.width(17.dp).height(15.dp)) {
+        val w = size.width / 4
+        for (i in 0 until 4) {
+            val h = size.height * (0.34f + 0.22f * i) * reveal.value.coerceIn(0f, 1.15f)
+            drawRect(a.ink, Offset(i * w, size.height - h), Size(w * 0.62f, h), alpha = if (i < lit) 0.85f else 0.2f)
+        }
+    }
+}
+
+@Composable
+private fun RangeBar(day: BlendedDay, periodMin: Double, periodMax: Double, modifier: Modifier) {
+    val a = Sereno.atmosphere
+    val data = Sereno.data
+    val reveal = LocalReveal.current
+    val lo = day.temperatureMin ?: return Spacer(modifier)
+    val hi = day.temperatureMax ?: return Spacer(modifier)
+    val span = (periodMax - periodMin).coerceAtLeast(1.0)
+    Canvas(modifier.height(if (Sereno.style == DesignStyle.Poster) 16.dp else 10.dp)) {
+        val p = reveal.value.coerceIn(0f, 1f)
+        val from = ((lo - periodMin) / span).toFloat() * size.width
+        val to = ((hi - periodMin) / span).toFloat() * size.width
+        val w = ((to - from) * p).coerceAtLeast(size.height * 0.7f)
+        val x = from.coerceAtMost(size.width - w)
+        val ramp = Brush.horizontalGradient(listOf(data.forTemperature(lo), data.forTemperature(hi)), x, x + w)
+        when (a.style) {
+            DesignStyle.Sky -> {
+                val h = size.height * 0.62f
+                val r = CornerRadius(h / 2)
+                drawRoundRect(a.ink, Offset(0f, (size.height - h) / 2), Size(size.width, h), r, alpha = 0.09f)
+                drawRoundRect(ramp, Offset(x, (size.height - h) / 2), Size(w, h), r)
+            }
+            DesignStyle.Papercut -> {
+                drawLine(a.ink, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1.2f * density, alpha = 0.3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f * density, 4f * density)))
+                cut(Path().apply { moveTo(x, 1f); lineTo(x + w - 1f, 0f); lineTo(x + w, size.height); lineTo(x + 2f, size.height - 1f); close() }, data.forTemperature((lo + hi) / 2), 2f)
+            }
+            DesignStyle.Poster -> { drawRect(a.ink, Offset(0f, size.height / 2 - density), Size(size.width, 2f * density)); drawRect(a.ink, Offset(x, 0f), Size(w, size.height)) }
+            DesignStyle.Dials -> {
+                for (i in 0..20) drawLine(a.ink, Offset(i * size.width / 20, size.height * if (i % 5 == 0) 0f else 0.5f), Offset(i * size.width / 20, size.height), 0.8f * density, alpha = 0.35f)
+                drawRect(a.accent, Offset(x, size.height * 0.62f), Size(w, size.height * 0.38f))
+            }
+            DesignStyle.Phosphor -> {
+                val n = 14
+                for (i in 0 until n) {
+                    val cx = i * size.width / n
+                    val on = cx >= x - 1f && cx < x + w
+                    drawRect(a.ink, Offset(cx, 0f), Size(size.width / n * 0.72f, size.height), alpha = if (on) 1f else 0.17f)
                 }
             }
-
-            WeatherGlyph(
-                code = day.weatherCode,
-                isDay = true,
-                size = 23.dp,
-                animated = false,
-            )
-
-            Spacer(Modifier.width(Space.md))
-
-            SText(
-                formatter.degrees(day.temperatureMin),
-                style = type.data,
-                emphasis = Emphasis.tertiary,
-                textAlign = TextAlign.End,
-                modifier = Modifier.width(26.dp),
-            )
-            Spacer(Modifier.width(Space.sm))
-            TemperatureRangeBar(
-                dayMin = day.temperatureMin,
-                dayMax = day.temperatureMax,
-                periodMin = periodMin,
-                periodMax = periodMax,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(Space.sm))
-            SText(
-                formatter.degrees(day.temperatureMax),
-                style = type.data,
-                textAlign = TextAlign.End,
-                modifier = Modifier.width(26.dp),
-            )
-
-            if (showConfidence) {
-                Spacer(Modifier.width(Space.md))
-                ConfidenceDot(day.confidence)
-            }
-        }
-    }
-
-    if (onClick != null) {
-        Pressable(onClick = onClick, modifier = modifier.fillMaxWidth(), pressScale = 0.995f) { content() }
-    } else {
-        Box(modifier.fillMaxWidth()) { content() }
-    }
-}
-
-/** The min-to-max segment, positioned within the whole period's range. */
-@Composable
-fun TemperatureRangeBar(
-    dayMin: Double?,
-    dayMax: Double?,
-    periodMin: Double,
-    periodMax: Double,
-    modifier: Modifier = Modifier,
-) {
-    val atmosphere = Sereno.atmosphere
-    val data = Sereno.data
-    if (dayMin == null || dayMax == null) {
-        Box(modifier.height(3.dp))
-        return
-    }
-    val span = (periodMax - periodMin).coerceAtLeast(1.0)
-
-    Canvas(
-        modifier
-            .fillMaxWidth()
-            .height(3.dp)
-            .clearAndSetSemantics { },
-    ) {
-        val radius = CornerRadius(size.height / 2f)
-        drawRoundRect(
-            color = atmosphere.ink(Emphasis.hairline),
-            size = size,
-            cornerRadius = radius,
-        )
-        val startFraction = ((dayMin - periodMin) / span).toFloat().coerceIn(0f, 1f)
-        val endFraction = ((dayMax - periodMin) / span).toFloat().coerceIn(0f, 1f)
-        val left = startFraction * size.width
-        // Keep a visible minimum so a day with no diurnal range is still drawn.
-        val width = ((endFraction - startFraction) * size.width).coerceAtLeast(size.height)
-        drawRoundRect(
-            brush = Brush.horizontalGradient(
-                listOf(data.forTemperature(dayMin), data.forTemperature(dayMax)),
-                startX = left,
-                endX = left + width,
-            ),
-            topLeft = Offset(left.coerceAtMost(size.width - width), 0f),
-            size = Size(width, size.height),
-            cornerRadius = radius,
-        )
-    }
-}
-
-/**
- * A conditions row with an optional inline mark.
- *
- * The marks (a wind arrow, a UV scale, an air-quality dot) are what keep this
- * from being a plain table: each row carries one small piece of visual data
- * that the number alone does not convey.
- */
-@Composable
-fun ConditionRow(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    detail: String? = null,
-    mark: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .semantics { contentDescription = "$label: $value${detail?.let { ", $it" } ?: ""}" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SText(label, style = Sereno.type.body, emphasis = Emphasis.secondary)
-        Spacer(Modifier.weight(1f))
-        if (detail != null) {
-            SText(detail, style = Sereno.type.caption, emphasis = Emphasis.tertiary)
-            Spacer(Modifier.width(Space.md))
-        }
-        if (mark != null) {
-            mark()
-            Spacer(Modifier.width(Space.md))
-        }
-        SText(value, style = Sereno.type.data)
-    }
-}
-
-/** A wind arrow pointing the way the wind is going. */
-@Composable
-fun WindArrow(directionDegrees: Double?, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 14.dp) {
-    val atmosphere = Sereno.atmosphere
-    if (directionDegrees == null) return
-    Canvas(modifier.size(size).clearAndSetSemantics { }) {
-        // Meteorological convention: the value is the direction the wind comes
-        // *from*, so the arrow is drawn pointing the opposite way.
-        val radians = Math.toRadians(directionDegrees + 180.0).toFloat()
-        val radius = this.size.minDimension / 2f
-        val centre = Offset(this.size.width / 2f, this.size.height / 2f)
-        val tip = Offset(
-            centre.x + kotlin.math.sin(radians) * radius,
-            centre.y - kotlin.math.cos(radians) * radius,
-        )
-        val tail = Offset(
-            centre.x - kotlin.math.sin(radians) * radius,
-            centre.y + kotlin.math.cos(radians) * radius,
-        )
-        drawLine(
-            color = atmosphere.ink(Emphasis.secondary),
-            start = tail, end = tip,
-            strokeWidth = 1.4.dp.toPx(),
-            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-        )
-        val headAngleLeft = radians + 2.6f
-        val headAngleRight = radians - 2.6f
-        val headLength = radius * 0.62f
-        listOf(headAngleLeft, headAngleRight).forEach { angle ->
-            drawLine(
-                color = atmosphere.ink(Emphasis.secondary),
-                start = tip,
-                end = Offset(
-                    tip.x + kotlin.math.sin(angle) * headLength,
-                    tip.y - kotlin.math.cos(angle) * headLength,
-                ),
-                strokeWidth = 1.4.dp.toPx(),
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-            )
         }
     }
 }
-
-/** A small UV scale mark: a track with the current value marked on it. */
-@Composable
-fun UvMark(uv: Double?, modifier: Modifier = Modifier) {
-    val atmosphere = Sereno.atmosphere
-    val data = Sereno.data
-    if (uv == null) return
-    Canvas(
-        modifier
-            .width(38.dp)
-            .height(3.dp)
-            .clearAndSetSemantics { },
-    ) {
-        val radius = CornerRadius(size.height / 2f)
-        drawRoundRect(atmosphere.ink(Emphasis.hairline), size = size, cornerRadius = radius)
-        // The scale tops out at 11 because that is where the official index
-        // stops being "extreme" and starts being unbounded.
-        val fraction = (uv / 11.0).toFloat().coerceIn(0f, 1f)
-        drawRoundRect(
-            brush = Brush.horizontalGradient(listOf(data.positive, data.caution, data.uv, data.severe)),
-            size = Size(size.width * fraction, size.height),
-            cornerRadius = radius,
-        )
-    }
-}
-
-/** A filled dot, used for air quality bands. */
-@Composable
-fun StatusDot(color: Color, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 7.dp) {
-    Canvas(modifier.size(size).clearAndSetSemantics { }) { drawCircle(color) }
-}
-
-@Composable
-fun SectionRule(modifier: Modifier = Modifier) = Rule(modifier, Emphasis.hairline)
-
-@Composable
-fun HairlineSpacerHeight() = Spacer(Modifier.height(Stroke.hairline))
