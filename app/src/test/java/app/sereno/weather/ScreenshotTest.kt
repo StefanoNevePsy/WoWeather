@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.sereno.weather.data.ForecastResource
 import app.sereno.weather.data.prefs.SerenoSettings
+import app.sereno.weather.design.AmbientClock
 import app.sereno.weather.design.DesignStyle
 import app.sereno.weather.design.SerenoTheme
 import app.sereno.weather.design.ThemeMode
@@ -160,6 +161,38 @@ abstract class Shots {
         }
     }
 
+    /** Frames of the first seconds with every animation running. */
+    protected fun film(state: AppState, atMillis: List<Long>) {
+        val styles = DesignStyle.entries
+        var index by mutableIntStateOf(0)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            key(index) {
+                SerenoTheme(state.mood, ThemeMode.Light, styles[index], reduceMotionOverride = false) {
+                    CompositionLocalProvider(LocalScene provides state.scene(now)) {
+                        AmbientClock {
+                            Box(Modifier.fillMaxSize()) {
+                                Scene(); today(state)
+                                if (styles[index] == DesignStyle.Phosphor) PhosphorGlass(Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        styles.forEachIndexed { i, style ->
+            index = i
+            var clock = 0L
+            atMillis.forEach { t ->
+                while (clock < t) { compose.mainClock.advanceTimeBy(48); clock += 48 }
+                val view: View = compose.activity.window.decorView
+                val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                view.draw(android.graphics.Canvas(image))
+                File(outputDir, "film-${style.name.lowercase()}-$t.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+    }
+
     @Composable
     private fun today(state: AppState) = TodayScreen(
         state = state, formatter = state.formatter(), nowEpoch = now, scrollState = rememberScrollState(),
@@ -183,4 +216,10 @@ class PageShots : Shots() {
 @Config(sdk = [35], qualifiers = "w340dp-h2600dp-hdpi", fontScale = 1.35f)
 class LargeTextShots : Shots() {
     @Test fun largeText() = render("large-", shots())
+}
+
+/** The same screen a few moments apart, to see that things move and then settle. */
+@Config(sdk = [35], qualifiers = "w411dp-h1500dp-hdpi")
+class MotionShots : Shots() {
+    @Test fun motion() = film(stateFor(MockWeather.State.Rain), listOf(200, 700, 1600, 6000))
 }

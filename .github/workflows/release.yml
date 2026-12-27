@@ -1,0 +1,29 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: The tag must match the version inside the app
+        run: grep -q "versionName = \"${GITHUB_REF_NAME#v}\"" app/build.gradle.kts
+      - run: ./gradlew :app:testDebugUnitTest :app:assembleRelease
+      - name: Publish, unless this tag already has a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then exit 0; fi
+          apk="sereno-${GITHUB_REF_NAME#v}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" --title "Sereno ${GITHUB_REF_NAME#v}" --generate-notes

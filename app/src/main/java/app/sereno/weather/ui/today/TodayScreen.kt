@@ -291,7 +291,7 @@ private fun HourlySection(b: ForecastBundle, f: Formatter, copy: Copy, now: Long
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 SText(if (selected == null) copy.now else "${f.weekdayShort(shown.epochSeconds)} ${f.time(shown.epochSeconds)}", style = Sereno.type.caption, emphasis = 0.6f)
-                SText(copy.conditionName(WeatherCodes.condition(shown.weatherCode), WeatherCodes.intensity(shown.weatherCode)), style = Sereno.type.bodyStrong, maxLines = 1)
+                SText(copy.conditionName(WeatherCodes.condition(shown.weatherCode), WeatherCodes.intensity(shown.weatherCode)), style = Sereno.type.bodyStrong, maxLines = 2)
             }
             Column(horizontalAlignment = Alignment.End) {
                 SText(f.temperature(shown.temperature), style = Sereno.type.dataLarge)

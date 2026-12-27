@@ -11,28 +11,26 @@ you how much the models actually agree — in a sentence, not just a score.
 
 ---
 
-## The APK
+## Install and update
 
-A signed, installable release build:
+Download the APK from the
+[latest release](https://github.com/StefanoNevePsy/WoWeather/releases/latest)
+and open it on the phone. From version 2.0 on, Sereno updates itself from there:
+it checks the latest release, downloads the APK on Wi-Fi, and installs it only
+if the SHA-256 matches the one GitHub publishes, the package is the same, the
+version is higher and the signing certificate is the one already installed.
+Automatic checks can be turned off in Settings.
 
-```
-app/build/outputs/apk/release/app-release.apk
-```
+To publish a version: raise `versionCode` and `versionName` in
+`app/build.gradle.kts`, commit, and push a tag such as `v2.1`.
+`.github/workflows/release.yml` tests, builds and publishes it.
 
-Built with:
+To build by hand: `./gradlew :app:assembleRelease` with `ANDROID_HOME` set.
 
-```bash
-export ANDROID_HOME=/path/to/android-sdk
-./gradlew :app:assembleRelease
-```
-
-Install it with `adb install -r app/build/outputs/apk/release/app-release.apk`,
-or copy it to the phone and open it.
-
-The APK is signed with `keystore/sereno-dev.jks` (store and key password
-`serenodev`), which is committed on purpose so that anyone cloning the repo can
-produce an installable build. **It is a development key — replace it before
-publishing anywhere.**
+**The signing key is public.** `keystore/sereno-dev.jks` and its password are in
+this repository, so anyone can sign an APK that Android accepts as an update.
+The app only installs files from this repository's releases, but do not install a
+Sereno APK that comes from anywhere else.
 
 ## Requirements
 
@@ -41,10 +39,10 @@ publishing anywhere.**
 - Gradle 8.13+ (a wrapper is included)
 - minSdk 26 (Android 8.0), targetSdk 36
 
-| | | |
-|---|---|---|
-| ![Today, rain](docs/screenshots/today-rain.jpg) | ![Today, clear](docs/screenshots/today-clear.jpg) | ![Today, storm](docs/screenshots/today-storm.jpg) |
-| ![Forecast Lab](docs/screenshots/lab.jpg) | ![Days](docs/screenshots/days.jpg) | ![Day detail](docs/screenshots/day-detail.jpg) |
+| Sky | Papercut | Poster | Dials | Phosphor |
+|---|---|---|---|---|
+| ![](docs/screenshots/sky.jpg) | ![](docs/screenshots/papercut.jpg) | ![](docs/screenshots/poster.jpg) | ![](docs/screenshots/dials.jpg) | ![](docs/screenshots/phosphor.jpg) |
+| ![](docs/screenshots/map-radar.jpg) | ![](docs/screenshots/days.jpg) | ![](docs/screenshots/map-satellite.jpg) | ![](docs/screenshots/lab.jpg) | ![](docs/screenshots/night.jpg) |
 
 ---
 
@@ -52,17 +50,16 @@ publishing anywhere.**
 
 | Provider | Used for |
 |---|---|
-| **Open-Meteo** | Multi-model forecast gateway, current conditions, 15-minute precipitation, air quality, place search. Licensed CC BY 4.0. |
-| **ItaliaMeteo · ARPAE** | ICON-2I, 2.2 km, Italy, to +72 h |
-| **Météo-France** | AROME HD, 1.5 km, to +48 h |
-| **DWD** | ICON-EU (7 km) and ICON global (11 km) |
-| **ECMWF** | IFS and AIFS, 25 km, to +15 days |
+| **Open-Meteo** | Gateway to ten models, current conditions, 15-minute precipitation, ensemble, air quality and pollen, place search. CC BY 4.0. |
+| **ItaliaMeteo · ARPAE** | ICON-2I, 2.2 km, Italy |
+| **MeteoSwiss, Météo-France, DWD, Met Office** | Regional models around the Alps and Europe |
+| **ECMWF** | IFS at 9 km, AIFS, and the 51-member ensemble behind the ranges |
 | **NOAA** | GFS, kept at low weight as the model to disagree with |
-| **Protezione Civile** | National radar mosaic status (see limitations) |
-| **Esri Gray Canvas** | Map basemap tiles, no API key |
-
-All seven models arrive in a single Open-Meteo request, which is what makes the
-whole premise affordable on mobile data.
+| **Protezione Civile** | National radar, 1 km, every 5 minutes. CC BY-SA 4.0. |
+| **MeteoAlarm** | Official warnings |
+| **EUMETSAT** | Meteosat Third Generation cloud imagery and lightning |
+| **RainViewer** | Radar outside Italy |
+| **Esri Gray Canvas** | Basemap tiles, no API key |
 
 ### How they are combined
 
@@ -96,58 +93,33 @@ has to be reproducible, auditable and correct in two languages.
 
 ---
 
-## What is in the first release
+## What it does
 
-- Current conditions, hourly forecast, and 16 days
-- Multi-model blending across ICON-2I, AROME HD, ICON-EU, ICON, ECMWF IFS,
-  ECMWF AIFS and GFS
-- Confidence scoring with plain-language explanations
-- Nowcasting — "rain in 35–50 min", always a range, never a fake single minute
-- **Forecast Lab**: every model as its own line over a shared spread envelope,
-  a per-hour readout, and the actual weighting curve in force
-- Precipitation / cloud / gust map with a 24-hour timeline, over a label-light
-  grey basemap with a latitude/longitude graticule
-- 14-day trend chart that fades with confidence
-- Derived severe-weather warnings (storms, hail, wind, rain, snow, ice, heat,
-  cold), clearly labelled as derived rather than official
-- GPS, city search, saved places
-- Home-screen widget in three sizes
-- Rain and severe-weather notifications, deliberately rare
-- Light / dark / automatic, Italian and English
-- Offline: the last forecast is always shown, with its age
-- Developer mode with mock weather states and a diagnostics screen
+- Current conditions, hourly forecast and 16 days, blended from ten models
+- Confidence with plain-language explanations, and ranges from a real ensemble
+- "Rain in 35 to 50 min", from the radar where there is one: always a range
+- Advice for the day: best time outdoors, umbrella, clothing, strong sun
+- Animated map: radar, satellite, lightning, and the model forecast as its own layer
+- Official and derived warnings, never confused with one another
+- Sun and moon, pollen, comparison with yesterday
+- Models screen: every model as its own line, with the weights in force
+- Widget, notifications, saved places, offline use, Italian and English
+- Updates itself from GitHub
 
 ## Design
 
-The app deliberately does not look like a Material app. It depends on
-`compose-foundation` only — there is no `MaterialTheme`, no Material colour
-scheme, typography or shapes anywhere in it.
+Five languages, chosen in Settings, that share the facts and nothing else. Each
+has its own scene, typeface, navigation, charts, controls and transitions:
 
-- **No cards.** Structure comes from section labels, hairlines and vertical
-  rhythm. Corners are square; the only round things are genuinely circular.
-- **No shadows, no ripples.** Depth is layered opacity; a press dips and dims.
-- **The backdrop is the product.** One canvas draws the sky in four passes —
-  gradient, positioned light source, haze, tiled grain — and shifts with the
-  weather and the time of day. Storms and nights stay dark regardless of theme.
-- **Typography does the hierarchy.** Inter in two optical sizes (a real display
-  cut for the hero temperature, a text cut for everything else), tabular figures
-  everywhere numbers line up, and Instrument Serif italic in exactly one place:
-  the narrative line.
-- **One icon family, everywhere.** Lucide (ISC) — a 24-unit grid at a single
-  stroke weight, covering both the weather set and the interface set, so a
-  chevron beside a rain glyph genuinely is from the same family. Each asset is
-  tinted at the call site, and the widget rasterises the very same drawable the
-  app renders.
-- **Charts carry their scale.** Value gridlines are labelled inside the plot
-  rather than in a gutter, which on a 370dp-wide phone chart is worth more than
-  a tidy column of right-aligned numbers. Turn them off in Settings.
+- **Sky**: the real sky, lit by where the sun or moon actually is
+- **Papercut**: a theatre of cut card and hanging clouds
+- **Poster**: one flat idea per kind of weather, set in huge type
+- **Dials**: aviation instruments, with needles that overshoot and settle
+- **Phosphor**: a pocket LCD by day, a glowing terminal by night
 
-Accessibility: content descriptions throughout, 48dp touch targets, honoured
-reduce-motion (and battery saver), and charts that distinguish series by dash
-pattern as well as by an Okabe–Ito colour.
-
-Privacy: no accounts, no analytics, no advertising, no tracking. Saved places
-never leave the device.
+There is no Material component anywhere; everything is drawn on
+`compose-foundation`. Continuous motion comes from a single throttled clock read
+only while drawing, and stops with reduced motion or battery saver.
 
 ---
 
@@ -184,63 +156,38 @@ publishes it — and is tagged `Provenance.Derived` so the UI can say so.
 ./gradlew :app:lintDebug
 ```
 
-There is also a screenshot suite. No emulator is available in a container
-without KVM, so it renders every screen to a PNG on the JVM through
-Robolectric's native graphics mode:
+Without an emulator, the screens are rendered to PNG on the JVM through
+Robolectric. `SHOTS` is a regular expression choosing which ones; `MAP` draws the
+map from the live services:
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests "*ScreenshotTest*"
+SHOTS="poster-" ./gradlew :app:testDebugUnitTest --tests "*PhoneShots"
+MAP="Sky:Radar" ./gradlew :app:testDebugUnitTest --tests "*LiveMapShots"
 # -> app/build/screenshots/*.png
 ```
-
-It asserts nothing. It exists so the design can be *looked at*, and it caught
-six real defects on its first run.
 
 ---
 
 ## Limitations
 
-- **Radar imagery is not rendered.** The Protezione Civile API is queried for
-  availability and the latest product time, and that is surfaced honestly, but
-  its imagery ships as GeoTIFF inside a ZIP and decoding that on-device was not
-  something worth shipping half-done. The map therefore shows a **model
-  forecast field** — sampled on an 11×11 grid and interpolated — which is
-  coarser than radar now but runs 24 hours forward, which radar cannot. It is
-  labelled as what it is.
-- **No official weather warnings yet.** All warnings are derived from the blend
-  and marked as such. `AlertProvider` exists for a real feed.
-- **ICON-2I and AROME HD are regional.** Outside their domains they contribute
-  nothing, and confidence correctly falls because fewer models answered.
-- **The basemap is somebody else's service.** The first release used CARTO's
-  public endpoint, which began stamping "API KEY REQUIRED" across every tile;
-  against the dark basemap that rendered the map black. It now uses Esri's Gray
-  Canvas, the tile source is a one-line swap, and the map states plainly when
-  the basemap is unavailable while still drawing the graticule, the marker and
-  the forecast field.
-- **R8 is off** for this build, so the shipped APK is byte-for-byte what was
-  tested. The rules in `proguard-rules.pro` are ready for turning it on.
-- **Air quality has no pollen data** and the map layers are limited to
-  precipitation, cloud and gusts.
-- The APK could not be launched on a device from the build environment; it is
-  verified by unit tests, lint, and JVM-rendered screenshots of every screen.
-
-## Next
-
-1. Decode the DPC GeoTIFF product properly and render true radar for Italy,
-   with storm-cell tracking and lightning.
-2. Official warning feeds (Protezione Civile regional bulletins, MeteoAlarm).
-3. Ensemble spread from ECMWF ENS, so confidence rests on a real ensemble rather
-   than only on deterministic disagreement.
-4. Verification: score each model against observations over time and let the
-   weights adapt per location instead of being fixed curves.
-5. Turn on R8, add a baseline profile, and measure startup.
+- Regional models and the national radar cover Italy and its surroundings. Farther
+  away fewer models answer, and confidence falls accordingly.
+- Satellite images arrive about 25 minutes after the scan.
+- Every source is a free public service: any of them can change its terms or stop.
+  Each layer says so when it does not answer, and the rest keeps working.
+- The forecast layer of the map samples a 10 by 10 grid, coarser than the radar.
+- R8 is off, so the APK is larger than it needs to be.
+- Built without a device at hand: verified by unit tests, a full start-up test,
+  lint and rendered screens.
 
 ---
 
 ## Licence and attribution
 
 Weather data by [Open-Meteo](https://open-meteo.com) (CC BY 4.0), from ECMWF,
-DWD, NOAA, Météo-France and ItaliaMeteo/ARPAE. Basemap © Esri, © OpenStreetMap
-contributors. Radar mosaic © Dipartimento della Protezione Civile. Icons by
-[Lucide](https://lucide.dev) (ISC). Inter by Rasmus Andersson and Instrument
-Serif by Instrument, both under the SIL Open Font License.
+DWD, NOAA, Météo-France, MeteoSwiss, Met Office and ItaliaMeteo/ARPAE; air quality
+and pollen from CAMS. Radar: Radar-DPC, Dipartimento della Protezione Civile
+(CC BY-SA 4.0). Warnings: MeteoAlarm. Satellite and lightning: EUMETSAT. Radar
+outside Italy: RainViewer. Basemap © Esri, © OpenStreetMap contributors.
+Icons by [Lucide](https://lucide.dev) (ISC). Inter, Instrument Serif, Caprasimo,
+Nunito, Archivo, B612 and VT323 are under the SIL Open Font License.

@@ -259,7 +259,7 @@ class Updater(private val context: Context, private val http: Http) {
 
     @Suppress("DEPRECATION")
     private val signingFlag =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES else PackageManager.GET_SIGNATURES
 
     private fun archiveInfo(manager: PackageManager, apk: File): PackageInfo? =
         manager.getPackageArchiveInfo(apk.absolutePath, signingFlag)
@@ -268,9 +268,10 @@ class Updater(private val context: Context, private val http: Http) {
     private fun versionCode(info: PackageInfo): Long =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
 
+    /** Some versions of Android leave `signingInfo` empty for a file that is not installed yet. */
     @Suppress("DEPRECATION")
     private fun certificates(info: PackageInfo): Set<String> {
-        val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.signingInfo?.apkContentsSigners else info.signatures
+        val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.signingInfo?.apkContentsSigners ?: info.signatures else info.signatures
         return raw.orEmpty().map { it.toCharsString() }.toSet()
     }
 
@@ -294,6 +295,7 @@ class Updater(private val context: Context, private val http: Http) {
         /** Reads GitHub's answer. Null when it holds no APK hosted on this repository. */
         internal fun parse(root: JsonObject): Release? {
             fun JsonObject.text(key: String) = this[key]?.jsonPrimitive?.contentOrNull
+            if (root.text("draft") == "true" || root.text("prerelease") == "true") return null
             val tag = root.text("tag_name") ?: return null
             val asset = root["assets"]?.jsonArray?.map { it.jsonObject }?.firstOrNull {
                 it.text("name")?.endsWith(".apk") == true && it.text("browser_download_url")?.startsWith(DOWNLOADS) == true

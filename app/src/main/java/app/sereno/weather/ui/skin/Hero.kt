@@ -278,18 +278,18 @@ private fun DialHero(h: HeroContent) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        CapTextSize(if (LocalConfiguration.current.screenWidthDp < 380) 0.9f else 1f) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val m = Modifier.weight(1f)
             Lamp(h.lamps[0], h.rain, data.precip, m); Lamp(h.lamps[1], h.storm, data.severe, m)
             Lamp(h.lamps[2], h.wind, data.caution, m); Lamp(h.lamps[3], h.ice, data.cool, m)
-        }
+        } }
         Spacer(Modifier.height(12.dp))
         Lcd(Modifier.fillMaxWidth()) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     WeatherGlyph(h.code, h.isDay, size = 24.dp, tint = lcdInk(a.dark))
                     Spacer(Modifier.width(8.dp))
-                    SText(h.condition.uppercase(), Modifier.weight(1f), style = type.data, color = lcdInk(a.dark), maxLines = 1)
+                    SText(h.condition.uppercase(), Modifier.weight(1f), style = type.data, color = lcdInk(a.dark), maxLines = 2)
                     SText("${h.high} / ${h.low}", style = type.dataSmall, color = lcdInk(a.dark))
                 }
                 Spacer(Modifier.height(6.dp))

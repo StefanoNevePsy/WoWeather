@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.sereno.weather.design.DesignStyle
@@ -156,6 +157,7 @@ fun DailyRow(
     val type = Sereno.type
     val data = Sereno.data
     val grow = LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
+    val tight = LocalConfiguration.current.screenWidthDp / grow < 330
     val probability = day.precipitationProbabilityMax
     val spoken = listOf(
         label, copy.conditionName(WeatherCodes.condition(day.weatherCode)),
@@ -167,7 +169,7 @@ fun DailyRow(
             Modifier.fillMaxWidth().heightIn(min = 60.dp).clearAndSetSemantics { contentDescription = spoken },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.width((if (Sereno.style == DesignStyle.Dials) 108.dp else 92.dp) * grow)) {
+            Column(Modifier.width((if (Sereno.style == DesignStyle.Dials && !tight) 108.dp else 92.dp) * grow)) {
                 SText(label, style = type.bodyStrong, maxLines = 1)
                 if (probability != null && probability >= 15) SText(
                     formatter.percent(probability) + if ((day.precipitationSum ?: 0.0) >= 0.5) " · ${formatter.precipitation(day.precipitationSum)}" else "",
@@ -178,10 +180,11 @@ fun DailyRow(
             Spacer(Modifier.width(8.dp))
             SText(formatter.temperature(day.temperatureMin), Modifier.width(38.dp * grow), style = type.data, emphasis = 0.6f, textAlign = TextAlign.End, maxLines = 1)
             Spacer(Modifier.width(9.dp))
-            RangeBar(day, periodMin, periodMax, Modifier.weight(1f))
+            // Large text on a small phone: the numbers win over the bar.
+            if (!tight) RangeBar(day, periodMin, periodMax, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
             Spacer(Modifier.width(9.dp))
             SText(formatter.temperature(day.temperatureMax), Modifier.width(38.dp * grow), style = type.data, maxLines = 1)
-            ConfidenceBars(day.confidence.score)
+            if (!tight) ConfidenceBars(day.confidence.score)
         }
     }
 }

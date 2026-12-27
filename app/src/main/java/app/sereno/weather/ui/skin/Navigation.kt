@@ -1,5 +1,8 @@
 package app.sereno.weather.ui.skin
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -49,7 +52,7 @@ class NavItem(val label: String, val glyph: Glyph)
 
 /** The bottom bar. Every version is opaque: content passes behind it, never through it. */
 @Composable
-fun NavBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) = OnPanel {
+fun NavBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) = OnPanel { CapTextSize(1.12f) {
     when (Sereno.style) {
         DesignStyle.Sky -> SkyNav(items, selected, onSelect, modifier)
         DesignStyle.Papercut -> PaperNav(items, selected, onSelect, modifier)
@@ -57,6 +60,13 @@ fun NavBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, modifie
         DesignStyle.Dials -> DialNav(items, selected, onSelect, modifier)
         DesignStyle.Phosphor -> PhosphorNav(items, selected, onSelect, modifier)
     }
+} }
+
+/** For the few places with no room to grow, such as four tabs side by side. */
+@Composable
+internal fun CapTextSize(max: Float, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(max)), content = content)
 }
 
 @Composable
