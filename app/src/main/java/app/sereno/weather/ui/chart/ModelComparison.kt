@@ -58,6 +58,11 @@ object ModelStyles {
     fun color(model: WeatherModel, dark: Boolean): Color = when (model) {
         WeatherModel.Icon2I -> if (dark) Color(0xFFF57A33) else Color(0xFFD55E00)
         WeatherModel.AromeHd -> if (dark) Color(0xFFE491BE) else Color(0xFFCC79A7)
+        // The rest of the ICON family sits in blues; within a family the dash
+        // carries the difference.
+        WeatherModel.IconD2 -> if (dark) Color(0xFF8C9EFF) else Color(0xFF4A5BC7)
+        WeatherModel.IconCh2 -> if (dark) Color(0xFFFF8A9B) else Color(0xFFC23B52)
+        WeatherModel.Ukmo -> if (dark) Color(0xFFC3A2F5) else Color(0xFF7E57C2)
         WeatherModel.IconEu -> if (dark) Color(0xFF7CC8F2) else Color(0xFF3E9BD1)
         WeatherModel.IconGlobal -> if (dark) Color(0xFF4A9BD8) else Color(0xFF0072B2)
         WeatherModel.EcmwfIfs -> if (dark) Color(0xFF3FBE98) else Color(0xFF009E73)
@@ -69,6 +74,9 @@ object ModelStyles {
     /** Null means a solid line. */
     fun dash(model: WeatherModel): FloatArray? = when (model) {
         WeatherModel.Icon2I, WeatherModel.AromeHd -> null
+        WeatherModel.IconD2 -> floatArrayOf(14f, 5f)
+        WeatherModel.IconCh2 -> floatArrayOf(7f, 3f, 2f, 3f)
+        WeatherModel.Ukmo -> floatArrayOf(4f, 3f)
         WeatherModel.IconEu -> floatArrayOf(9f, 4f)
         WeatherModel.IconGlobal -> floatArrayOf(5f, 4f)
         WeatherModel.EcmwfIfs -> null

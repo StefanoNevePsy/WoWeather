@@ -57,7 +57,7 @@ interface AirQualityProvider : WeatherProviderInfo {
 
 interface AlertProvider : WeatherProviderInfo {
     /** Official alerts. Returning an empty list means "none", not "unavailable". */
-    suspend fun fetch(coordinates: Coordinates, countryCode: String?): List<WeatherAlert>
+    suspend fun fetch(place: Place, italian: Boolean, nowEpoch: Long): List<WeatherAlert>
 }
 
 /**

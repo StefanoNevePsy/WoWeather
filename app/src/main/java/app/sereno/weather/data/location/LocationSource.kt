@@ -19,7 +19,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface LocationResult {
-    data class Success(val coordinates: Coordinates, val label: String?) : LocationResult
+    data class Success(
+        val coordinates: Coordinates,
+        val label: String?,
+        val admin: String? = null,
+        val countryCode: String? = null,
+    ) : LocationResult
     data object PermissionDenied : LocationResult
     data object Disabled : LocationResult
     data object Unavailable : LocationResult
@@ -66,11 +71,15 @@ class LocationSource(private val context: Context) {
         return success(location)
     }
 
-    private suspend fun success(location: Location) =
-        LocationResult.Success(
+    private suspend fun success(location: Location): LocationResult.Success {
+        val address = reverseGeocode(location.latitude, location.longitude)
+        return LocationResult.Success(
             coordinates = Coordinates(location.latitude, location.longitude),
-            label = reverseGeocode(location.latitude, location.longitude),
+            label = address?.let { it.locality ?: it.subAdminArea ?: it.adminArea },
+            admin = address?.adminArea,
+            countryCode = address?.countryCode,
         )
+    }
 
     // Every caller reaches this only after hasPermission() has returned true,
     // and each call is additionally wrapped so a revoked permission surfaces as
@@ -125,14 +134,12 @@ class LocationSource(private val context: Context) {
      * needs network and is absent on some devices, and a nameless location is
      * still a perfectly good forecast.
      */
-    suspend fun reverseGeocode(latitude: Double, longitude: Double): String? = withContext(Dispatchers.IO) {
+    private suspend fun reverseGeocode(latitude: Double, longitude: Double): android.location.Address? = withContext(Dispatchers.IO) {
         if (!Geocoder.isPresent()) return@withContext null
         runCatching {
             @Suppress("DEPRECATION")
             val results = Geocoder(context, Locale.getDefault()).getFromLocation(latitude, longitude, 1)
-            results?.firstOrNull()?.let { address ->
-                address.locality ?: address.subAdminArea ?: address.adminArea
-            }
+            results?.firstOrNull()
         }.getOrNull()
     }
 

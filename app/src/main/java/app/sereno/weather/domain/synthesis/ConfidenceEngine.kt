@@ -32,6 +32,8 @@ object ConfidenceEngine {
         winds: List<Weighted>,
         leadHours: Int,
         modelCount: Int,
+        /** See [independentCount]; defaults to treating every model as independent. */
+        evidence: Float = modelCount.toFloat(),
     ): Confidence {
         if (modelCount == 0) return Confidence.unknown
 
@@ -73,15 +75,8 @@ object ConfidenceEngine {
         drivers += ConfidenceDriver(ConfidenceFactor.WindSpread, windScore, windSpread, W_WIND)
 
         // --- how much evidence is there? -------------------------------------
-        val countScore = when (modelCount) {
-            0 -> 0f
-            1 -> 0.24f
-            2 -> 0.55f
-            3 -> 0.78f
-            4 -> 0.91f
-            else -> 1f
-        }
-        drivers += ConfidenceDriver(ConfidenceFactor.ModelCount, countScore, modelCount.toDouble(), W_MODEL_COUNT)
+        val countScore = interpolate(evidence, 0f, 0.24f, 0.55f, 0.78f, 0.91f, 1f)
+        drivers += ConfidenceDriver(ConfidenceFactor.ModelCount, countScore, evidence.toDouble(), W_MODEL_COUNT)
 
         val agreementScore =
             tempScore * W_TEMPERATURE +
@@ -100,7 +95,7 @@ object ConfidenceEngine {
         // evidence has to cap the result, not merely discount it.
         val score = (agreementScore * lead)
             .coerceIn(0f, 1f)
-            .coerceAtMost(evidenceCeiling(modelCount))
+            .coerceAtMost(evidenceCeiling(evidence))
         return Confidence(
             score = score,
             band = Confidence.bandFor(score),
@@ -110,12 +105,25 @@ object ConfidenceEngine {
     }
 
     /** The most confidence a given number of models is ever allowed to justify. */
-    private fun evidenceCeiling(modelCount: Int): Float = when (modelCount) {
-        0 -> 0f
-        1 -> 0.55f
-        2 -> 0.76f
-        3 -> 0.88f
-        else -> 1f
+    private fun evidenceCeiling(evidence: Float): Float =
+        interpolate(evidence, 0f, 0.55f, 0.76f, 0.88f, 1f)
+
+    private fun interpolate(x: Float, vararg values: Float): Float {
+        val low = x.toInt().coerceIn(0, values.lastIndex)
+        val high = (low + 1).coerceAtMost(values.lastIndex)
+        return values[low] + (values[high] - values[low]) * (x - low).coerceIn(0f, 1f)
+    }
+
+    /**
+     * How many *independent* opinions a set of models amounts to.
+     *
+     * Five members of the ICON family agreeing is not five agreements: they
+     * share a dynamical core and much of their input, so they tend to be wrong
+     * together. The first of a family counts in full, each further one a third.
+     */
+    fun independentCount(models: Collection<app.sereno.weather.domain.model.WeatherModel>): Float {
+        val families = models.groupingBy { it.family }.eachCount()
+        return families.values.fold(0f) { total, n -> total + 1f + (n - 1) * 0.33f }
     }
 
     /**

@@ -81,7 +81,11 @@ class OpenMeteoProvider(private val http: Http) : ForecastProvider {
             } else throw e
         }
 
-        val root = http.json.parseToJsonElement(result.body).jsonObject
+        return parseMultiModel(result.body, models, result.latencyMs)
+    }
+
+    internal fun parseMultiModel(body: String, models: List<WeatherModel>, latencyMs: Long): RawForecast {
+        val root = JSON.parseToJsonElement(body).jsonObject
         val hourly = root["hourly"]?.jsonObject
         val daily = root["daily"]?.jsonObject
         val hourTimes = hourly.longs("time").orEmpty()
@@ -122,7 +126,7 @@ class OpenMeteoProvider(private val http: Http) : ForecastProvider {
             timezone = root["timezone"]?.jsonPrimitive?.contentOrNullSafe() ?: "UTC",
             utcOffsetSeconds = root["utc_offset_seconds"]?.jsonPrimitive?.intOrNull ?: 0,
             minutely = emptyList(),
-            latencyMs = result.latencyMs,
+            latencyMs = latencyMs,
         )
     }
 
@@ -188,8 +192,8 @@ class OpenMeteoProvider(private val http: Http) : ForecastProvider {
         val windDir = daily.doubles("wind_direction_10m_dominant$suffix")
         val uvMax = daily.doubles("uv_index_max$suffix")
         val code = daily.ints("weather_code$suffix")
-        val sunrise = daily.longs("sunrise$suffix")
-        val sunset = daily.longs("sunset$suffix")
+        val sunrise = daily.longsOrNull("sunrise$suffix")
+        val sunset = daily.longsOrNull("sunset$suffix")
         val daylight = daily.doubles("daylight_duration$suffix")
 
         return times.mapIndexed { i, epoch ->
@@ -209,8 +213,8 @@ class OpenMeteoProvider(private val http: Http) : ForecastProvider {
                 windDirectionDominant = windDir.at(i),
                 uvIndexMax = uvMax.at(i),
                 weatherCode = code.at(i),
-                sunriseEpoch = sunrise?.getOrNull(i),
-                sunsetEpoch = sunset?.getOrNull(i),
+                sunriseEpoch = sunrise.at(i),
+                sunsetEpoch = sunset.at(i),
                 daylightSeconds = daylight.at(i),
             )
         }
@@ -290,12 +294,14 @@ class OpenMeteoProvider(private val http: Http) : ForecastProvider {
         append("&daily=").append(DAILY_FIELDS)
         append("&models=").append(models.joinToString(",") { it.apiId })
         append("&forecast_days=").append(days.coerceIn(1, 16))
+        append("&past_days=1")
         append("&timezone=auto&timeformat=unixtime&wind_speed_unit=kmh&precipitation_unit=mm")
     }
 
     private fun fmt(v: Double): String = "%.4f".format(java.util.Locale.US, v)
 
     companion object {
+        private val JSON = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; isLenient = true }
         private const val FORECAST_ENDPOINT = "https://api.open-meteo.com/v1/forecast"
 
         private const val RICH_HOURLY =
@@ -346,6 +352,10 @@ internal fun JsonObject?.ints(key: String): List<Int?>? =
 
 internal fun JsonObject?.longs(key: String): List<Long>? =
     array(key)?.mapNotNull { it.jsonPrimitive.longOrNull }
+
+/** Like [longs] but keeps gaps, so the list stays aligned with its time axis. */
+internal fun JsonObject?.longsOrNull(key: String): List<Long?>? =
+    array(key)?.map { it.jsonPrimitive.longOrNull }
 
 internal fun JsonObject.double(key: String): Double? = this[key]?.jsonPrimitive?.doubleOrNull
 

@@ -244,6 +244,10 @@ data class AirQuality(
     val sulphurDioxide: Double?,
     val pollenGrass: Double? = null,
     val pollenBirch: Double? = null,
+    val pollenAlder: Double? = null,
+    val pollenMugwort: Double? = null,
+    val pollenOlive: Double? = null,
+    val pollenRagweed: Double? = null,
 )
 
 @Serializable
@@ -298,6 +302,38 @@ data class Nowcast(
 // The whole thing
 // ---------------------------------------------------------------------------
 
+/**
+ * One day of the ECMWF ensemble, reduced to the percentiles the UI draws.
+ *
+ * Fifty-one runs of the same model from slightly perturbed starting points. This
+ * is the honest way to express uncertainty past day three: not "how much do a
+ * handful of models disagree" but "in how many of 51 plausible futures".
+ */
+@Serializable
+data class EnsembleDay(
+    val epochSeconds: Long,
+    val maxP10: Double,
+    val maxP50: Double,
+    val maxP90: Double,
+    val minP10: Double,
+    val minP50: Double,
+    val minP90: Double,
+    val precipP50: Double,
+    val precipP90: Double,
+    /** Members with at least 1 mm. */
+    val wetMembers: Int,
+    val members: Int,
+)
+
+/** What actually happened (or was analysed) yesterday, for comparison. */
+@Serializable
+data class Yesterday(
+    /** Temperature at this same hour yesterday. */
+    val temperatureNow: Double?,
+    val temperatureMax: Double?,
+    val precipitationSum: Double?,
+)
+
 @Serializable
 data class ModelAvailability(
     val model: WeatherModel,
@@ -321,6 +357,8 @@ data class ForecastBundle(
     val airQuality: AirQuality? = null,
     val alerts: List<WeatherAlert> = emptyList(),
     val nowcast: Nowcast? = null,
+    val ensemble: List<EnsembleDay> = emptyList(),
+    val yesterday: Yesterday? = null,
     /** Round-trip time of the forecast call, for the debug screen. */
     val latencyMs: Long = 0,
     val fromCache: Boolean = false,
@@ -329,6 +367,15 @@ data class ForecastBundle(
 
     val availableModels: List<WeatherModel>
         get() = availability.filter { it.available }.map { it.model }
+
+    /** The day containing [nowEpoch]. A cached bundle may open with yesterday. */
+    fun today(nowEpoch: Long): BlendedDay? =
+        days.lastOrNull { it.epochSeconds <= nowEpoch } ?: days.firstOrNull()
+
+    fun daysFrom(nowEpoch: Long): List<BlendedDay> {
+        val start = today(nowEpoch)?.epochSeconds ?: return days
+        return days.filter { it.epochSeconds >= start }
+    }
 
     fun ageMinutes(nowEpoch: Long): Long = (nowEpoch - fetchedAtEpoch) / 60
 }

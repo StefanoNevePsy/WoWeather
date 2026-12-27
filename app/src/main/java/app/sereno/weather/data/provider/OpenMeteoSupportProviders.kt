@@ -79,7 +79,7 @@ class OpenMeteoAirQualityProvider(private val http: Http) : AirQualityProvider {
             append("https://air-quality-api.open-meteo.com/v1/air-quality")
             append("?latitude=").append("%.4f".format(java.util.Locale.US, coordinates.latitude))
             append("&longitude=").append("%.4f".format(java.util.Locale.US, coordinates.longitude))
-            append("&current=european_aqi,pm10,pm2_5,ozone,nitrogen_dioxide,sulphur_dioxide")
+            append("&current=european_aqi,pm10,pm2_5,ozone,nitrogen_dioxide,sulphur_dioxide,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen")
             append("&timezone=auto&timeformat=unixtime")
         }
         val root = http.json.parseToJsonElement(http.get(url).body).jsonObject
@@ -92,6 +92,12 @@ class OpenMeteoAirQualityProvider(private val http: Http) : AirQualityProvider {
             ozone = current.double("ozone"),
             nitrogenDioxide = current.double("nitrogen_dioxide"),
             sulphurDioxide = current.double("sulphur_dioxide"),
+            pollenAlder = current.double("alder_pollen"),
+            pollenBirch = current.double("birch_pollen"),
+            pollenGrass = current.double("grass_pollen"),
+            pollenMugwort = current.double("mugwort_pollen"),
+            pollenOlive = current.double("olive_pollen"),
+            pollenRagweed = current.double("ragweed_pollen"),
         )
     }
 }

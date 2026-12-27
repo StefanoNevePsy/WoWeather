@@ -37,9 +37,16 @@ data class Place(
     companion object {
         const val CURRENT_LOCATION_ID = "__current__"
 
-        fun forCurrentLocation(coordinates: Coordinates, name: String) = Place(
+        fun forCurrentLocation(
+            coordinates: Coordinates,
+            name: String,
+            admin: String? = null,
+            countryCode: String? = null,
+        ) = Place(
             id = CURRENT_LOCATION_ID,
             name = name,
+            admin = admin,
+            countryCode = countryCode,
             coordinates = coordinates,
             isCurrentLocation = true,
         )
@@ -68,6 +75,8 @@ enum class WeatherModel(
     val horizonHours: Int,
     val isRegional: Boolean,
     val providesPrecipProbability: Boolean,
+    /** Models that share a core share their mistakes; see ConfidenceEngine. */
+    val family: String,
 ) {
     Icon2I(
         apiId = "italia_meteo_arpae_icon_2i",
@@ -78,6 +87,7 @@ enum class WeatherModel(
         horizonHours = 72,
         isRegional = true,
         providesPrecipProbability = false,
+        family = "ICON",
     ),
     AromeHd(
         apiId = "meteofrance_arome_france_hd",
@@ -88,6 +98,29 @@ enum class WeatherModel(
         horizonHours = 48,
         isRegional = true,
         providesPrecipProbability = false,
+        family = "AROME",
+    ),
+    IconD2(
+        apiId = "icon_d2",
+        displayName = "ICON-D2",
+        shortName = "D2",
+        centre = "DWD",
+        nativeResolutionKm = 2.2,
+        horizonHours = 48,
+        isRegional = true,
+        providesPrecipProbability = true,
+        family = "ICON",
+    ),
+    IconCh2(
+        apiId = "meteoswiss_icon_ch2",
+        displayName = "ICON-CH2",
+        shortName = "CH2",
+        centre = "MeteoSwiss",
+        nativeResolutionKm = 2.1,
+        horizonHours = 120,
+        isRegional = true,
+        providesPrecipProbability = true,
+        family = "ICON",
     ),
     IconEu(
         apiId = "icon_eu",
@@ -98,6 +131,7 @@ enum class WeatherModel(
         horizonHours = 120,
         isRegional = true,
         providesPrecipProbability = false,
+        family = "ICON",
     ),
     IconGlobal(
         apiId = "icon_global",
@@ -108,16 +142,31 @@ enum class WeatherModel(
         horizonHours = 180,
         isRegional = false,
         providesPrecipProbability = false,
+        family = "ICON",
     ),
+    Ukmo(
+        apiId = "ukmo_global_deterministic_10km",
+        displayName = "UKMO",
+        shortName = "UK",
+        centre = "Met Office",
+        nativeResolutionKm = 10.0,
+        horizonHours = 160,
+        isRegional = false,
+        providesPrecipProbability = true,
+        family = "UM",
+    ),
+    // The native 9 km run, which became open data in 2025; the app previously
+    // had to make do with the 25 km public subset.
     EcmwfIfs(
-        apiId = "ecmwf_ifs025",
+        apiId = "ecmwf_ifs",
         displayName = "ECMWF IFS",
         shortName = "IFS",
         centre = "ECMWF",
-        nativeResolutionKm = 25.0,
+        nativeResolutionKm = 9.0,
         horizonHours = 360,
         isRegional = false,
         providesPrecipProbability = false,
+        family = "IFS",
     ),
     EcmwfAifs(
         apiId = "ecmwf_aifs025_single",
@@ -128,6 +177,7 @@ enum class WeatherModel(
         horizonHours = 360,
         isRegional = false,
         providesPrecipProbability = false,
+        family = "AIFS",
     ),
     Gfs(
         apiId = "gfs_seamless",
@@ -138,6 +188,7 @@ enum class WeatherModel(
         horizonHours = 384,
         isRegional = false,
         providesPrecipProbability = true,
+        family = "GFS",
     );
 
     companion object {

@@ -8,7 +8,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Round-trip metadata kept for the debug screen. */
 data class HttpResult(
@@ -36,14 +38,14 @@ class Http(cacheDir: File) {
         coerceInputValues = true
     }
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    /** Shared with the updater, which streams instead of buffering. */
+    val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .callTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        // 8 MB of HTTP cache means a cold start on a flaky connection still
-        // paints real data while the refresh is in flight.
-        .cache(Cache(File(cacheDir, "http"), 8L * 1024 * 1024))
+        // Mostly map tiles, which are revisited constantly and never change.
+        .cache(Cache(File(cacheDir, "http"), 96L * 1024 * 1024))
         .build()
 
     suspend fun get(url: String): HttpResult = withContext(Dispatchers.IO) {
@@ -69,11 +71,24 @@ class Http(cacheDir: File) {
         }
     }
 
-    /** Raw bytes, for map tiles. */
-    suspend fun getBytes(url: String): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun postJson(url: String, json: String): String = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
+            .post(json.toRequestBody("application/json".toMediaType()))
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw HttpException(response.code, url, "HTTP ${response.code}")
+            response.body?.string().orEmpty()
+        }
+    }
+
+    /** Raw bytes, for map tiles. */
+    suspend fun getBytes(url: String, cacheable: Boolean = true): ByteArray = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .apply { if (!cacheable) header("Cache-Control", "no-store") }
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw HttpException(response.code, url, "HTTP ${response.code}")
@@ -83,6 +98,6 @@ class Http(cacheDir: File) {
 
     companion object {
         // Open-Meteo asks non-commercial clients to identify themselves.
-        const val USER_AGENT = "Sereno/1.0 (open-source weather app; Android)"
+        const val USER_AGENT = "Sereno/2.0 (+https://github.com/StefanoNevePsy/WoWeather; Android)"
     }
 }

@@ -118,7 +118,10 @@ object Synthesizer {
                 dewPoint = samples { it.dewPoint }.weightedMean(),
                 weatherCode = code,
                 isDay = isDay,
-                confidence = ConfidenceEngine.compute(temps, precips, winds, leadHours, contributors.size),
+                confidence = ConfidenceEngine.compute(
+                    temps, precips, winds, leadHours, contributors.size,
+                    ConfidenceEngine.independentCount(contributors),
+                ),
                 contributors = contributors.sortedBy { it.ordinal },
             )
         }
@@ -254,7 +257,10 @@ object Synthesizer {
             val confidence = if (dayHours.isNotEmpty()) {
                 ConfidenceEngine.aggregate(dayHours.map { it.confidence })
             } else {
-                ConfidenceEngine.compute(maxes, sums, samples { it.windSpeedMax }, leadHours, points.size)
+                ConfidenceEngine.compute(
+                    maxes, sums, samples { it.windSpeedMax }, leadHours, points.size,
+                    ConfidenceEngine.independentCount(points.keys),
+                )
             }
 
             BlendedDay(

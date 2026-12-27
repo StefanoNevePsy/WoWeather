@@ -7,6 +7,8 @@ import app.sereno.weather.data.location.LocationSource
 import app.sereno.weather.data.net.Http
 import app.sereno.weather.data.places.PlacesStore
 import app.sereno.weather.data.prefs.SettingsStore
+import app.sereno.weather.data.provider.EnsembleProvider
+import app.sereno.weather.data.provider.MeteoAlarmProvider
 import app.sereno.weather.data.provider.OpenMeteoAirQualityProvider
 import app.sereno.weather.data.provider.OpenMeteoGeocodingProvider
 import app.sereno.weather.data.provider.OpenMeteoProvider
@@ -30,7 +32,9 @@ class Container(private val context: Context) {
 
     val forecastProvider: OpenMeteoProvider by lazy { OpenMeteoProvider(http) }
     val airQualityProvider: OpenMeteoAirQualityProvider by lazy { OpenMeteoAirQualityProvider(http) }
-    val radarProvider: RadarDpcProvider by lazy { RadarDpcProvider(http) }
+    val radarProvider: RadarDpcProvider by lazy { RadarDpcProvider(http, context.cacheDir) }
+    val ensembleProvider: EnsembleProvider by lazy { EnsembleProvider(http) }
+    val alertProvider: MeteoAlarmProvider by lazy { MeteoAlarmProvider(http) }
 
     val geocodingProvider: OpenMeteoGeocodingProvider by lazy {
         OpenMeteoGeocodingProvider(http) {
@@ -47,12 +51,16 @@ class Container(private val context: Context) {
             forecastProvider = forecastProvider,
             airQualityProvider = airQualityProvider,
             radarProvider = radarProvider,
+            ensembleProvider = ensembleProvider,
+            alertProvider = alertProvider,
             cache = cache,
         )
     }
 
     /** Every source the app talks to, for the data-sources and debug screens. */
     val providerInfos by lazy {
-        listOf(forecastProvider, geocodingProvider, airQualityProvider, radarProvider)
+        listOf(
+            forecastProvider, ensembleProvider, geocodingProvider, airQualityProvider, radarProvider, alertProvider,
+        )
     }
 }

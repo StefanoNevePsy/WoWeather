@@ -33,14 +33,28 @@ object ModelWeights {
         WeatherModel.AromeHd to listOf(
             0 to 0.86, 30 to 0.84, 42 to 0.50, 48 to 0.12,
         ),
+        // Same resolution and same dynamical core as ICON-2I, but tuned for
+        // Germany and Switzerland and only just reaching the Po valley. They
+        // refine the picture; they must not outvote the Italian run three to one.
+        WeatherModel.IconD2 to listOf(
+            0 to 0.52, 30 to 0.50, 42 to 0.32, 48 to 0.12,
+        ),
+        WeatherModel.IconCh2 to listOf(
+            0 to 0.46, 48 to 0.50, 84 to 0.55, 108 to 0.36, 120 to 0.16,
+        ),
         WeatherModel.IconEu to listOf(
             0 to 0.56, 48 to 0.56, 84 to 0.46, 108 to 0.30, 120 to 0.16,
         ),
         WeatherModel.IconGlobal to listOf(
             0 to 0.26, 72 to 0.30, 120 to 0.30, 168 to 0.22, 180 to 0.14,
         ),
+        WeatherModel.Ukmo to listOf(
+            0 to 0.34, 72 to 0.44, 120 to 0.46, 160 to 0.36,
+        ),
+        // Raised in the short range since moving from the 25 km subset to the
+        // native 9 km run.
         WeatherModel.EcmwfIfs to listOf(
-            0 to 0.44, 48 to 0.62, 84 to 0.90, 120 to 1.00, 240 to 1.00, 360 to 0.84,
+            0 to 0.58, 48 to 0.72, 84 to 0.90, 120 to 1.00, 240 to 1.00, 360 to 0.84,
         ),
         WeatherModel.EcmwfAifs to listOf(
             0 to 0.32, 48 to 0.48, 84 to 0.70, 120 to 0.84, 240 to 0.84, 360 to 0.74,

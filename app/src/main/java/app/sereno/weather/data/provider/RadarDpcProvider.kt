@@ -2,69 +2,103 @@ package app.sereno.weather.data.provider
 
 import app.sereno.weather.data.net.Http
 import app.sereno.weather.domain.model.Coordinates
+import app.sereno.weather.domain.radar.GeoTiff
+import app.sereno.weather.domain.radar.RadarGrid
+import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 /**
- * Italy's Dipartimento della Protezione Civile national radar mosaic.
+ * Italy's national radar mosaic, from the Dipartimento della Protezione Civile.
  *
- * The DPC's public API is the authoritative radar source for Italy, and it is
- * what an Italian user will compare Sereno against. It is also outside our
- * control and occasionally unreachable, so this provider is written to fail
- * *informatively*: every failure path returns a [RadarStatus] that names the
- * reason, and the map screen renders that reason rather than an empty grey box.
- *
- * Coverage is checked before the network call. Asking Rome's radar about Lisbon
- * and reporting "unavailable" would be misleading — it is not unavailable, it
- * simply does not cover that place, and those are different messages.
+ * Every five minutes the DPC publishes a GeoTIFF of rainfall intensity over the
+ * whole country at 1 km. Fetching one is a two-step affair: ask the API for a
+ * product, get back a short-lived signed URL, download that. The files never
+ * change once published, so each is kept on disk until it is too old to matter.
  */
-class RadarDpcProvider(private val http: Http) : RadarProvider {
+class RadarDpcProvider(private val http: Http, cacheDir: File) : RadarProvider {
 
     override val id = "radar-dpc"
     override val displayName = "Radar Protezione Civile"
-    override val attribution = "Radar mosaic © Dipartimento della Protezione Civile"
+    override val attribution = "Radar-DPC, Dipartimento della Protezione Civile (CC BY-SA 4.0)"
 
-    /** Products the mosaic publishes, in the order the layer picker shows them. */
-    enum class Product(val code: String, val label: String, val description: String) {
-        Sri("SRI", "Intensità", "Surface Rainfall Intensity — mm/h al suolo"),
-        Vmi("VMI", "Riflettività", "Vertically Integrated Maximum reflectivity"),
-        Amv("AMV", "Accumuli", "Accumulated rainfall"),
-        Ltg("LTG", "Fulmini", "Lightning strikes"),
-    }
+    private val directory = File(cacheDir, "radar")
+    private val gate = Semaphore(3)
 
     override suspend fun status(coordinates: Coordinates): RadarStatus {
-        if (!coversItaly(coordinates)) {
-            return RadarStatus.OutOfCoverage("Il radar DPC copre il territorio italiano")
-        }
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                val url = "$BASE/findLastProductByType?type=${Product.Sri.code}"
-                val root = http.json.parseToJsonElement(http.get(url).body).jsonObject
-                // The API reports times in epoch milliseconds.
-                val millis = root["time"]?.jsonPrimitive?.longOrNull
-                    ?: root["lastProductDate"]?.jsonPrimitive?.longOrNull
-                if (millis == null) {
-                    RadarStatus.Unavailable("Risposta radar non riconosciuta")
-                } else {
-                    val latest = millis / 1000
-                    RadarStatus.Available(
-                        frames = listOf(RadarFrame(latest, Product.Sri.code)),
-                        latestEpoch = latest,
-                    )
-                }
-            }.getOrElse { error ->
-                RadarStatus.Unavailable(error.message ?: "Servizio radar non raggiungibile")
-            }
+        if (!covers(coordinates)) return RadarStatus.OutOfCoverage("Il radar DPC copre il territorio italiano")
+        return runCatching {
+            val latest = latestEpoch()
+            RadarStatus.Available(listOf(RadarFrame(latest, PRODUCT)), latest)
+        }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            RadarStatus.Unavailable(it.message ?: "Servizio radar non raggiungibile")
         }
     }
 
-    private fun coversItaly(coordinates: Coordinates): Boolean =
-        coordinates.latitude in 35.0..47.6 && coordinates.longitude in 6.0..19.2
+    suspend fun latestEpoch(): Long {
+        val body = http.get("$BASE/findLastProductByType?type=$PRODUCT").body
+        val millis = http.json.parseToJsonElement(body).jsonObject["lastProducts"]?.jsonArray
+            ?.firstOrNull()?.jsonObject?.get("time")?.jsonPrimitive?.longOrNull
+            ?: throw IllegalStateException("Risposta radar non riconosciuta")
+        return millis / 1000
+    }
+
+    /** One composite, from disk when we already have it. Null if it was never published. */
+    suspend fun frame(epochSeconds: Long): RadarGrid? = withContext(Dispatchers.IO) {
+        val file = File(directory, "$epochSeconds.tif")
+        val bytes = if (file.exists()) file.readBytes() else gate.withPermit {
+            runCatching {
+                val reply = http.postJson(
+                    "$BASE/downloadProduct",
+                    """{"productType":"$PRODUCT","productDate":${epochSeconds * 1000}}""",
+                )
+                val url = http.json.parseToJsonElement(reply).jsonObject["url"]?.jsonPrimitive?.content
+                    ?: return@runCatching null
+                http.getBytes(url, cacheable = false)
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+        } ?: return@withContext null
+
+        val grid = withContext(Dispatchers.Default) {
+            runCatching { GeoTiff.decode(bytes, epochSeconds) }.getOrNull()
+        }
+        if (grid == null) file.delete()
+        else if (!file.exists()) runCatching {
+            directory.mkdirs()
+            File(directory, "$epochSeconds.tmp").let { it.writeBytes(bytes); it.renameTo(file) }
+            prune(epochSeconds)
+        }
+        grid
+    }
+
+    /** The latest composites, oldest first, [stepMinutes] apart. Gaps are skipped. */
+    suspend fun recent(count: Int, stepMinutes: Int): List<RadarGrid> = coroutineScope {
+        val latest = latestEpoch()
+        (count - 1 downTo 0).map { async { frame(latest - it * stepMinutes * 60L) } }.awaitAll().filterNotNull()
+    }
+
+    private fun prune(newest: Long) {
+        directory.listFiles()?.forEach { file ->
+            val epoch = file.nameWithoutExtension.toLongOrNull()
+            if (epoch == null || epoch < newest - KEEP_SECONDS) file.delete()
+        }
+    }
 
     companion object {
-        private const val BASE = "https://radar-api.protezionecivile.it/wide/product"
+        private const val BASE = "https://radar-api.protezionecivile.it"
+        private const val PRODUCT = "SRI"
+        private const val KEEP_SECONDS = 3 * 3600L
+
+        fun covers(coordinates: Coordinates): Boolean =
+            coordinates.latitude in 35.2..47.6 && coordinates.longitude in 6.0..19.2
     }
 }

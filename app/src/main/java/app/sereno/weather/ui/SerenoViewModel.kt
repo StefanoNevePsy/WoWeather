@@ -161,7 +161,7 @@ class SerenoViewModel(private val container: Container, deviceLanguage: Lang) : 
             when (val result = container.location.current()) {
                 is LocationResult.Success -> {
                     val label = result.label ?: _state.value.copy.t("Posizione attuale", "Current location")
-                    val place = Place.forCurrentLocation(result.coordinates, label)
+                    val place = Place.forCurrentLocation(result.coordinates, label, result.admin, result.countryCode)
                     val wasEmpty = _state.value.currentLocationPlace == null
                     _state.update {
                         it.copy(
