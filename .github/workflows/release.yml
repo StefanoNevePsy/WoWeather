@@ -19,11 +19,12 @@ jobs:
       - name: The tag must match the version inside the app
         run: grep -q "versionName = \"${GITHUB_REF_NAME#v}\"" app/build.gradle.kts
       - run: ./gradlew :app:testDebugUnitTest :app:assembleRelease
-      - name: Publish, unless this tag already has a release
+      - name: Attach the APK, creating the release if nobody has yet
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then exit 0; fi
           apk="sereno-${GITHUB_REF_NAME#v}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
-          gh release create "$GITHUB_REF_NAME" "$apk" --title "Sereno ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --title "Sereno ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" "$apk" --clobber

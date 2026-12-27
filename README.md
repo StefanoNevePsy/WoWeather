@@ -22,8 +22,8 @@ version is higher and the signing certificate is the one already installed.
 Automatic checks can be turned off in Settings.
 
 To publish a version: raise `versionCode` and `versionName` in
-`app/build.gradle.kts`, commit, and push a tag such as `v2.1`.
-`.github/workflows/release.yml` tests, builds and publishes it.
+`app/build.gradle.kts`, commit, then publish a release on GitHub with a new tag
+such as `v2.1`. `.github/workflows/release.yml` tests, builds and attaches the APK.
 
 To build by hand: `./gradlew :app:assembleRelease` with `ANDROID_HOME` set.
 
