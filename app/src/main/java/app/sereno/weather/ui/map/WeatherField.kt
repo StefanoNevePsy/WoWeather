@@ -134,13 +134,13 @@ object FieldPalette {
 
     private val precipitation = listOf(
         Stop(0.00f, 0x00000000),
-        Stop(0.08f, 0x268FC0E0.toInt()),
-        Stop(0.40f, 0x6B5FA8D8.toInt()),
-        Stop(1.20f, 0x993E86C4.toInt()),
-        Stop(3.00f, 0xB32F8F86.toInt()),
-        Stop(6.00f, 0xC6C9A227.toInt()),
-        Stop(12.0f, 0xD1D4552F.toInt()),
-        Stop(25.0f, 0xDBA03060.toInt()),
+        Stop(0.08f, 0x665AA9E6.toInt()),
+        Stop(0.40f, 0xA63D8FE0.toInt()),
+        Stop(1.20f, 0xCC2563D0.toInt()),
+        Stop(3.00f, 0xD91E9E82.toInt()),
+        Stop(6.00f, 0xE6E0B020.toInt()),
+        Stop(12.0f, 0xE6E0552B.toInt()),
+        Stop(25.0f, 0xEBB02A78.toInt()),
     )
 
     private val cloud = listOf(

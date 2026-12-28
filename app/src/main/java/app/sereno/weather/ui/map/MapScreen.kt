@@ -69,7 +69,9 @@ import app.sereno.weather.ui.Formatter
 import app.sereno.weather.ui.components.IconAction
 import app.sereno.weather.ui.components.SegmentedControl
 import app.sereno.weather.ui.skin.handCut
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
@@ -111,22 +113,24 @@ fun MapScreen(
     val dark = a.panelDark
     val ink = a.panelInk.toArgb()
     val mono = a.style == DesignStyle.Phosphor
-    val colour: (Float) -> Int = remember(mono, ink) { { v -> if (mono) FieldPalette.mono(v, ink) else FieldPalette.colorFor(FieldMetric.Precipitation, v) } }
+    val colour: (Float) -> Int = remember(mono, if (mono) ink else 0) { { v -> if (mono) FieldPalette.mono(v, ink) else FieldPalette.colorFor(FieldMetric.Precipitation, v) } }
 
-    val basemap = remember(http, dark, attempt) { TileSource(http, scope) { TileUrls.basemap(it, dark) } }
+    val basemap = remember(http, dark, attempt) { TileSource(http, scope, opaque = true) { TileUrls.basemap(it, dark) } }
     val national = remember(radar) { NationalRadar(radar) }
     val world = remember(http) { WorldRadar(http, scope) }
     val abroad = !RadarDpcProvider.covers(camera.center)
 
     // Satellite images appear about 25 minutes after the scan.
-    val scans = remember(nowEpoch / 600, attempt) { (5 downTo 0).map { (nowEpoch - 35 * 60) / 600 * 600 - it * 600 } }
-    val satelliteGate = remember { Semaphore(6) }
-    val clouds = remember(scans) { scans.associateWith { t -> TileSource(http, scope, satelliteGate) { TileUrls.eumetsat("mtg_fd:rgb_geocolour", t, it) } } }
-    val infrared = remember(scans) { TileSource(http, scope, satelliteGate) { TileUrls.eumetsat("mtg_fd:ir105_hrfi", scans.last(), it) } }
-    val flashes = remember(scans) { scans.associateWith { t -> TileSource(http, scope, satelliteGate) { TileUrls.eumetsat("mtg_fd:li_afa", t, it, transparent = true) } } }
+    val newest = (nowEpoch - 35 * 60) / 600 * 600
+    val scans = remember(newest) { (5 downTo 0).map { newest - it * 600 } }
+    val orbit = remember(http) { Orbit(http, scope) }
+    remember(newest, attempt) { orbit.keep(scans, retry = attempt); attempt }
+    val clouds = orbit.clouds
+    val flashes = orbit.flashes
+    val infrared = orbit.infrared.getValue(newest)
 
-    LaunchedEffect(layer, abroad, mono, ink, attempt, nowEpoch / 300) {
-        if (layer == MapLayer.Radar) if (abroad) world.load() else national.load(colour)
+    LaunchedEffect(layer, abroad, if (mono) ink else 0, attempt, nowEpoch / 300) {
+        if (layer == MapLayer.Radar) if (abroad) world.load() else national.load(if (mono) ink else 0, colour)
     }
 
     val fields = remember(http) { WeatherFieldSource(http) }
@@ -160,12 +164,37 @@ fun MapScreen(
     val index = (chosen ?: if (layer == MapLayer.Forecast) 0 else times.lastIndex).coerceIn(0, times.lastIndex.coerceAtLeast(0))
     val time = times.getOrNull(index)
 
+    val level = when {
+        layer == MapLayer.Radar -> sharpLevel(camera, 512, WorldRadar.MAX_ZOOM)
+        else -> sharpLevel(camera, 512, SATELLITE_ZOOM)
+    }
+    /** Whether the frame at a position can be shown whole; asking also sends for it. */
+    val ready = androidx.compose.runtime.rememberUpdatedState { i: Int ->
+        val at = times.getOrNull(i)
+        fun whole(source: TileSource?): Boolean {
+            if (source == null) return true
+            val keys = visibleTiles(camera, viewport.width.toFloat(), viewport.height.toFloat(), level).map { it.first }
+            source.visible = keys.toSet()
+            keys.forEach { source.tile(it) }
+            return source.holds(keys)
+        }
+        when (layer) {
+            MapLayer.Radar -> if (abroad) whole(world.frames.getOrNull(i)?.second) else at == null || national.picture(at) != null
+            MapLayer.Satellite -> whole(clouds[at])
+            MapLayer.Lightning -> whole(flashes[at])
+            MapLayer.Forecast -> true
+        }
+    }
     LaunchedEffect(playing, times.size) {
         if (!playing || times.size < 2) return@LaunchedEffect
         while (true) {
             // It lingers on the last frame, which is the one that matters.
             delay(if (index == times.lastIndex && chosen == null) 200 else if ((chosen ?: 0) >= times.lastIndex) 1300 else 380)
-            chosen = ((chosen ?: times.lastIndex) + 1) % times.size
+            val next = ((chosen ?: times.lastIndex) + 1) % times.size
+            // It waits for a frame still on its way instead of showing a hole.
+            var patience = 12
+            while (patience-- > 0 && !ready.value(next)) delay(150)
+            chosen = next
         }
     }
 
@@ -207,24 +236,30 @@ fun MapScreen(
                 },
         ) {
             drawRect(water)
-            drawTiles(basemap, camera, sharpLevel(camera), filter, sharp = true)
+            drawTiles(basemap, camera, sharpLevel(camera, density = density), filter, sharp = true)
             if (layer == MapLayer.Satellite) time?.let { t ->
                 // Pictures already here stay on screen until this one has arrived.
-                val level = sharpLevel(camera, 512, SATELLITE_ZOOM)
-                (listOf(scans.last()) + scans.filter { it < t }).forEach { drawTiles(clouds.getValue(it), camera, level, held = true) }
+                (scans.filter { it > t }.asReversed() + scans.filter { it < t }).forEach { drawTiles(clouds.getValue(it), camera, level, held = true) }
                 drawTiles(clouds.getValue(t), camera, level)
             }
             when (layer) {
                 MapLayer.Radar -> if (abroad) {
-                    world.frames.getOrNull(index)?.let { drawTiles(it.second, camera, sharpLevel(camera, 512, WorldRadar.MAX_ZOOM), alpha = 0.85f) }
+                    // Until a frame has arrived whole, the closest one that has stays up.
+                    val keys = visibleTiles(camera, size.width, size.height, level).map { it.first }
+                    val wanted = world.frames.getOrNull(index)?.second
+                    if (wanted != null) {
+                        val stand = if (wanted.holds(keys)) null else world.frames.indices.sortedBy { abs(it - index) }.map { world.frames[it].second }.firstOrNull { it !== wanted && it.holds(keys) }
+                        drawTiles(wanted, camera, level, alpha = if (stand == null) 0.85f else 0f)
+                        if (stand != null) drawTiles(stand, camera, level, alpha = 0.85f, held = true)
+                    }
                 } else national.bounds?.let { b ->
-                    val picture = time?.let(national::picture) ?: times.asReversed().firstNotNullOfOrNull(national::picture)
+                    val picture = time?.let(national::nearest)
                     if (picture != null) drawOver(picture, b, camera, if (mono) FilterQuality.None else FilterQuality.Medium)
                 }
                 MapLayer.Lightning -> {
-                    drawTiles(infrared, camera, sharpLevel(camera, 512, SATELLITE_ZOOM), alpha = 0.4f)
+                    drawTiles(infrared, camera, level, alpha = 0.4f)
                     // The last hour of flashes, the oldest faintest.
-                    scans.forEachIndexed { i, t -> if (i <= index) drawTiles(flashes.getValue(t), camera, sharpLevel(camera, 512, SATELLITE_ZOOM), alpha = (1f - (index - i) * 0.17f).coerceAtLeast(0.15f)) }
+                    scans.forEachIndexed { i, t -> if (i <= index) drawTiles(flashes.getValue(t), camera, level, alpha = (1f - (index - i) * 0.17f).coerceAtLeast(0.15f)) }
                 }
                 MapLayer.Forecast -> field?.let { f -> fieldPicture?.let { drawOver(it, f.bounds, camera, FilterQuality.High) } }
                 MapLayer.Satellite -> Unit
@@ -244,12 +279,14 @@ fun MapScreen(
                 drawCircle(cityStyle.color, 2.dp.toPx(), at)
                 drawText(text, topLeft = box.topLeft)
             }
-            if (here != null) {
-                val p = if (motion.ambientEnabled) fract(beat.value * 0.5f) else 0.35f
-                drawCircle(a.panelAccent, (9f + 20f * p) * density, here, alpha = (1f - p) * 0.7f, style = Stroke(2.4f * density))
-                drawCircle(Color.White, 8f * density, here)
-                drawCircle(a.panelAccent, 5.5f * density, here)
-            }
+        }
+        // The beating marker has a canvas of its own, so that it does not make the whole map draw again.
+        if (place != null) Canvas(Modifier.fillMaxSize()) {
+            val here = camera.project(place.coordinates, size.width, size.height)
+            val p = if (motion.ambientEnabled) fract(beat.value * 0.5f) else 0.35f
+            drawCircle(a.panelAccent, (9f + 20f * p) * density, here, alpha = (1f - p) * 0.7f, style = Stroke(2.4f * density))
+            drawCircle(Color.White, 8f * density, here)
+            drawCircle(a.panelAccent, 5.5f * density, here)
         }
 
         OnPanel {
@@ -283,6 +320,8 @@ fun MapScreen(
                     MapLayer.Lightning -> flashes.values.all { it.health == LayerHealth.Loading }
                     MapLayer.Forecast -> false
                 }
+                val dry = layer == MapLayer.Radar && !abroad && time != null && viewport.width > 0 &&
+                    national.rainIn(camera.bounds(viewport.width.toFloat(), viewport.height.toFloat()), time) == false
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (failing) IconAction(Glyph.Refresh, copy.retry, { attempt++ })
                     else IconAction(if (playing) Glyph.Pause else Glyph.Play, if (playing) copy.pause else copy.play, { playing = !playing })
@@ -299,6 +338,7 @@ fun MapScreen(
                             when {
                                 time == null -> " "
                                 layer == MapLayer.Forecast -> copy.t("Previsione dei modelli", "Model forecast")
+                                dry -> copy.t("Nessuna pioggia nell'area inquadrata", "No rain in the area shown")
                                 nowEpoch - time < 90 -> copy.now
                                 else -> copy.t("Osservato ${(nowEpoch - time) / 60} min fa", "Observed ${(nowEpoch - time) / 60} min ago")
                             },
@@ -337,6 +377,25 @@ fun MapScreen(
                 )
             }
         }
+    }
+}
+
+/** The last hour from Meteosat. Scans still in the hour keep their pictures when a new one appears. */
+private class Orbit(private val http: Http, private val scope: CoroutineScope) {
+    private val gate = Semaphore(6)
+    private var attempt = 0
+    val clouds = mutableMapOf<Long, TileSource>()
+    val flashes = mutableMapOf<Long, TileSource>()
+    val infrared = mutableMapOf<Long, TileSource>()
+
+    fun keep(scans: List<Long>, retry: Int) {
+        if (retry != attempt) { attempt = retry; clouds.clear(); flashes.clear(); infrared.clear() }
+        listOf(clouds, flashes, infrared).forEach { it.keys.retainAll(scans.toSet()) }
+        scans.forEach { t ->
+            clouds.getOrPut(t) { TileSource(http, scope, gate, opaque = true) { TileUrls.eumetsat("mtg_fd:rgb_geocolour", t, it) } }
+            flashes.getOrPut(t) { TileSource(http, scope, gate) { TileUrls.eumetsat("mtg_fd:li_afa", t, it, transparent = true) } }
+        }
+        infrared.getOrPut(scans.last()) { TileSource(http, scope, gate, opaque = true) { TileUrls.eumetsat("mtg_fd:ir105_hrfi", scans.last(), it) } }
     }
 }
 

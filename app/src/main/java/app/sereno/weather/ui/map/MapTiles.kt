@@ -189,66 +189,105 @@ enum class LayerHealth { Loading, Ok, Failing }
  *
  * Loads are capped so that a fast pan cannot open fifty sockets, and failures are
  * counted, so the map can say a layer is missing instead of just looking empty.
+ *
+ * What is on screen is never thrown away. A fixed limit once was, and on a tall
+ * phone it was smaller than the screen: the map evicted the tiles it was showing,
+ * asked for them again, and flickered for ever.
  */
-class TileSource(
-    private val http: Http,
+class TileSource internal constructor(
     private val scope: CoroutineScope,
-    private val gate: Semaphore = Semaphore(6),
-    private val url: (TileKey) -> String,
+    private val gate: Semaphore,
+    private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val fetch: suspend (TileKey) -> ImageBitmap?,
 ) {
+    /** [opaque] images need half the memory. */
+    constructor(http: Http, scope: CoroutineScope, gate: Semaphore = Semaphore(6), opaque: Boolean = false, url: (TileKey) -> String) :
+        this(scope, gate, fetch = { key -> download(http, url(key), opaque) })
+
     private val tiles = mutableStateMapOf<TileKey, ImageBitmap>()
     private val inFlight = mutableSetOf<TileKey>()
-    private val failed = mutableSetOf<TileKey>()
+    /** When a tile that failed may be asked for again. */
+    private val retryAt = mutableMapOf<TileKey, Long>()
+    private val used = mutableMapOf<TileKey, Long>()
+    private var tick = 0L
 
     /** What the last drawing needed. Requests for places already left behind are dropped, not queued. */
     var visible: Set<TileKey> = emptySet()
 
     private var loaded by mutableIntStateOf(0)
     private var failures by mutableIntStateOf(0)
+    /** Read while drawing, so that the map asks again for what failed even when nothing else moves. */
+    private var retries by mutableIntStateOf(0)
 
     val health: LayerHealth
         get() = if (loaded > 0) LayerHealth.Ok else if (failures >= 3) LayerHealth.Failing else LayerHealth.Loading
 
     /** The tile, or null while it is on its way. */
     fun tile(key: TileKey): ImageBitmap? {
-        tiles[key]?.let { return it }
-        if (key in inFlight || key in failed) return null
+        peek(key)?.let { return it }
+        retries
+        if (key in inFlight || (retryAt[key] ?: 0) > clock()) return null
         inFlight += key
         scope.launch {
-            val bitmap = gate.withPermit {
-                if (key !in visible) { inFlight -= key; return@launch }
-                load(key)
-            }
-            inFlight -= key
-            if (bitmap != null) {
-                if (tiles.size > MAX_TILES) tiles.keys.take(MAX_TILES / 3).forEach { tiles.remove(it) }
-                tiles[key] = bitmap
-                loaded += 1
-            } else { failed += key; failures += 1 }
+            try {
+                gate.withPermit {
+                    if (key !in visible) return@withPermit
+                    val bitmap = fetch(key)
+                    if (bitmap != null) { retryAt -= key; tiles[key] = bitmap; used[key] = ++tick; loaded += 1; trim() }
+                    else {
+                        retryAt[key] = clock() + RETRY_MS
+                        failures += 1
+                        scope.launch { kotlinx.coroutines.delay(RETRY_MS + 50); retries += 1 }
+                    }
+                }
+            } finally { inFlight -= key }
         }
         return null
     }
 
     /** What is already here, without asking for it. */
-    fun peek(key: TileKey): ImageBitmap? = tiles[key]
+    fun peek(key: TileKey): ImageBitmap? = tiles[key]?.also { used[key] = ++tick }
 
-    private suspend fun load(key: TileKey): ImageBitmap? = withContext(Dispatchers.IO) {
-        try {
-            val bytes = http.getBytes(url(key))
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
+    /** Whether every tile in [keys] is here. */
+    fun holds(keys: Collection<TileKey>): Boolean = keys.all { it in tiles }
+
+    val size: Int get() = tiles.size
+
+    /** Drops the tiles unseen for longest, never one that is on screen. */
+    private fun trim() {
+        val limit = maxOf(MIN_TILES, visible.size * 2)
+        if (tiles.size <= limit) return
+        tiles.keys.filter { it !in visible }.sortedBy { used[it] ?: 0 }.take(tiles.size - limit * 3 / 4).forEach { tiles.remove(it); used.remove(it) }
     }
 
-    private companion object { const val MAX_TILES = 90 }
+    private companion object {
+        const val MIN_TILES = 96
+        const val RETRY_MS = 8_000L
+
+        suspend fun download(http: Http, url: String, opaque: Boolean): ImageBitmap? = withContext(Dispatchers.IO) {
+            try {
+                val bytes = http.getBytes(url)
+                val options = BitmapFactory.Options().apply { if (opaque) inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
 }
 
-/** The zoom level whose tiles are closest to one image pixel per screen pixel, never blurrier than 1.3x. */
-fun sharpLevel(camera: MapCamera, tilePixels: Int = 256, max: Int = 15): Int =
-    kotlin.math.ceil(camera.zoom - ln(tilePixels / 256.0) / ln(2.0) - 0.4).toInt().coerceIn(2, max)
+/**
+ * The zoom level whose tiles are closest to one image pixel per screen pixel.
+ *
+ * On dense screens a pixel is too small to see, so tiles may be drawn larger:
+ * a quarter of the downloads for a map that looks the same in the hand.
+ */
+fun sharpLevel(camera: MapCamera, tilePixels: Int = 256, max: Int = 15, density: Float = 1f): Int {
+    val slack = (ln(density / 2.0) / ln(2.0)).coerceIn(0.0, 1.0)
+    return kotlin.math.ceil(camera.zoom - ln(tilePixels / 256.0) / ln(2.0) - 0.4 - slack).toInt().coerceIn(2, max)
+}
 
 /** Which tiles cover the viewport at this camera. */
 fun visibleTiles(camera: MapCamera, viewportWidth: Float, viewportHeight: Float, zoomLevel: Int): List<Pair<TileKey, Offset>> {

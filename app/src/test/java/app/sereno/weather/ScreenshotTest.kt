@@ -193,6 +193,32 @@ abstract class Shots {
         }
     }
 
+    /** Shapes and time per frame of the scene alone, once everything has settled. */
+    protected fun measure(states: List<AppState>, report: (DesignStyle, AppState, Int, Double) -> Unit) {
+        val cases = DesignStyle.entries.flatMap { s -> states.map { s to it } }
+        var index by mutableIntStateOf(0)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            key(index) {
+                val (style, state) = cases[index]
+                SerenoTheme(state.mood, ThemeMode.Light, style, reduceMotionOverride = false) {
+                    CompositionLocalProvider(LocalScene provides state.scene(now)) { AmbientClock { Box(Modifier.fillMaxSize()) { Scene() } } }
+                }
+            }
+        }
+        cases.forEachIndexed { i, (style, state) ->
+            index = i
+            repeat(6) { compose.mainClock.advanceTimeBy(48) }
+            val view: View = compose.activity.window.decorView
+            val canvas = CountingCanvas(Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888))
+            repeat(3) { compose.mainClock.advanceTimeBy(48); view.draw(canvas) }
+            canvas.paths = 0
+            var nanos = 0L
+            repeat(8) { compose.mainClock.advanceTimeBy(48); val t = System.nanoTime(); view.draw(canvas); nanos += System.nanoTime() - t }
+            report(style, state, canvas.paths / 8, nanos / 8e6)
+        }
+    }
+
     @Composable
     private fun today(state: AppState) = TodayScreen(
         state = state, formatter = state.formatter(), nowEpoch = now, scrollState = rememberScrollState(),

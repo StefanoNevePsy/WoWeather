@@ -148,7 +148,10 @@ fun SerenoApp(container: Container) {
                         // A screen fully hidden by another has no reason to draw.
                         Modifier.fillMaxSize().drawWithContent { if (!covered.value) drawContent() },
                     ) {
-                        Scene(scroll = { scrolls.getValue(navigator.tab).value.toFloat() })
+                        // The map covers the scene completely, so once it is in place the scene rests.
+                        val mapped = remember { mutableStateOf(false) }
+                        LaunchedEffect(navigator.tab) { mapped.value = false; if (navigator.tab == Tab.Map) { delay(1200); mapped.value = true } }
+                        Scene(Modifier.drawWithContent { if (!mapped.value) drawContent() }, scroll = { scrolls.getValue(navigator.tab).value.toFloat() })
                         TabHost(navigator.tab) { tab ->
                             val scroll = scrolls.getValue(tab)
                             val openDay = { epoch: Long -> navigator.push(Overlay.DayDetail(epoch)) }

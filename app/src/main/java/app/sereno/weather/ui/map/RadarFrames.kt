@@ -32,29 +32,70 @@ class NationalRadar(private val provider: RadarDpcProvider) {
     var failed by mutableStateOf(false)
         private set
     private val pictures = mutableStateMapOf<Long, ImageBitmap>()
+    /** Which palette each picture was painted with. */
+    private val painted = mutableMapOf<Long, Any>()
+    private val wet = mutableMapOf<Long, BooleanArray>()
     private var warp: RadarWarp? = null
 
-    val bounds: GeoBounds? get() = warp?.let { GeoBounds(it.south, it.west, it.north, it.east) }
+    var bounds by mutableStateOf<GeoBounds?>(null)
+        private set
 
     fun picture(epoch: Long): ImageBitmap? = pictures[epoch]
 
-    suspend fun load(colour: (Float) -> Int) {
+    /** The picture for [epoch], or while it is on its way the closest one in time. */
+    fun nearest(epoch: Long): ImageBitmap? = pictures[epoch] ?: pictures.keys.minByOrNull { kotlin.math.abs(it - epoch) }?.let { pictures[it] }
+
+    /** Whether the radar sees any rain inside [view] at [epoch]. Null when that picture is not here. */
+    fun rainIn(view: GeoBounds, epoch: Long): Boolean? {
+        pictures[epoch] ?: return null
+        val b = bounds ?: return null
+        val cells = wet[epoch] ?: return null
+        fun column(lon: Double) = ((lon - b.west) / b.longitudeSpan * COARSE).toInt()
+        fun row(lat: Double) = ((Mercator.worldY(lat, 0.0) - Mercator.worldY(b.north, 0.0)) / (Mercator.worldY(b.south, 0.0) - Mercator.worldY(b.north, 0.0)) * COARSE).toInt()
+        val rows = row(view.north).coerceAtLeast(0)..row(view.south).coerceAtMost(COARSE - 1)
+        val columns = column(view.west).coerceAtLeast(0)..column(view.east).coerceAtMost(COARSE - 1)
+        return rows.any { r -> columns.any { c -> cells[r * COARSE + c] } }
+    }
+
+    private fun wetness(pixels: IntArray, width: Int, height: Int): BooleanArray {
+        val cells = BooleanArray(COARSE * COARSE)
+        for (y in 0 until height) for (x in 0 until width) if (pixels[y * width + x] ushr 24 != 0) cells[y * COARSE / height * COARSE + x * COARSE / width] = true
+        return cells
+    }
+
+    /**
+     * Brings the timeline up to date. What is on screen stays there until its
+     * replacement is ready: refreshing must never blank the map. [palette]
+     * identifies the colours, so changing theme repaints what is already here.
+     */
+    suspend fun load(palette: Any, colour: (Float) -> Int) {
         try {
             failed = false
             val latest = provider.latestEpoch()
             val wanted = (FRAMES - 1 downTo 0).map { latest - it * STEP }
-            pictures.clear()
-            epochs = wanted
+            if (pictures.isEmpty()) epochs = wanted
+            val missing = mutableSetOf<Long>()
             wanted.reversed().forEach { epoch ->
-                val picture = provider.frame(epoch)?.let { grid ->
-                    withContext(Dispatchers.Default) {
-                        val table = warp ?: RadarWarp(grid).also { warp = it }
-                        Bitmap.createBitmap(table.render(grid, colour), table.width, table.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+                if (pictures[epoch] == null || painted[epoch] != palette) {
+                    val picture = provider.frame(epoch)?.let { grid ->
+                        withContext(Dispatchers.Default) {
+                            val table = warp ?: RadarWarp(grid)
+                            val pixels = table.render(grid, colour)
+                            Triple(table, wetness(pixels, table.width, table.height), Bitmap.createBitmap(pixels, table.width, table.height, Bitmap.Config.ARGB_8888).asImageBitmap())
+                        }
                     }
+                    if (picture != null) {
+                        warp = picture.first
+                        bounds = picture.first.let { GeoBounds(it.south, it.west, it.north, it.east) }
+                        wet[epoch] = picture.second
+                        pictures[epoch] = picture.third
+                        painted[epoch] = palette
+                    } else missing += epoch
                 }
                 // A composite that was never published leaves the timeline.
-                if (picture != null) pictures[epoch] = picture else epochs = epochs - epoch
+                if (pictures.isNotEmpty()) epochs = wanted - missing
             }
+            (pictures.keys - wanted.toSet()).forEach { pictures.remove(it); painted.remove(it); wet.remove(it) }
             failed = pictures.isEmpty()
         } catch (e: CancellationException) {
             throw e
@@ -64,6 +105,7 @@ class NationalRadar(private val provider: RadarDpcProvider) {
     }
 
     companion object {
+        private const val COARSE = 64
         private const val FRAMES = 10
         private const val STEP = 600L
     }
@@ -82,16 +124,17 @@ class WorldRadar(private val http: Http, private val scope: CoroutineScope) {
             failed = false
             val root = http.json.parseToJsonElement(http.get("https://api.rainviewer.com/public/weather-maps.json").body).jsonObject
             val host = root["host"]?.jsonPrimitive?.content ?: "https://tilecache.rainviewer.com"
+            val known = frames.toMap()
             frames = root["radar"]?.jsonObject?.get("past")?.jsonArray.orEmpty().takeLast(10).mapNotNull {
                 val time = it.jsonObject["time"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
                 val path = it.jsonObject["path"]?.jsonPrimitive?.content ?: return@mapNotNull null
-                time to TileSource(http, scope, gate) { k -> "$host$path/512/${k.zoom}/${k.x}/${k.y}/2/1_1.png" }
+                time to (known[time] ?: TileSource(http, scope, gate) { k -> "$host$path/512/${k.zoom}/${k.x}/${k.y}/2/1_1.png" })
             }
             failed = frames.isEmpty()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            failed = true
+            failed = frames.isEmpty()
         }
     }
 
