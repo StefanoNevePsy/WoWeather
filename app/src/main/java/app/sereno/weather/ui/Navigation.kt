@@ -8,6 +8,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,6 +37,7 @@ import app.sereno.weather.design.DesignStyle
 import app.sereno.weather.design.Glyph
 import app.sereno.weather.design.Motion
 import app.sereno.weather.design.Sereno
+import app.sereno.weather.design.Stepped
 import app.sereno.weather.i18n.Copy
 
 /** The four places the rail can take you. */
@@ -110,6 +112,11 @@ private fun turn(motion: Motion, forward: Boolean): ContentTransform {
         // A drum rolling to its next position.
         DesignStyle.Dials -> slideInVertically(motion.page()) { side * it } togetherWith slideOutVertically(motion.page()) { -side * it }
         DesignStyle.Phosphor -> fadeIn(snap()) togetherWith fadeOut(snap())
+        // One wash dries while the next is laid over it.
+        DesignStyle.Watercolour -> fadeIn(tween(620)) togetherWith fadeOut(tween(460))
+        DesignStyle.Neon -> (fadeIn(tween(260, 60)) + scaleIn(motion.settle(), 0.94f)) togetherWith (fadeOut(tween(140)) + scaleOut(tween(220), 1.06f))
+        // The camera pans one screen along, frame by frame.
+        DesignStyle.Pixel -> slideInHorizontally(tween(380, easing = Stepped)) { side * it } togetherWith slideOutHorizontally(tween(380, easing = Stepped)) { -side * it }
     }
     return ContentTransform(change.targetContentEnter, change.initialContentExit, sizeTransform = SizeTransform(clip = false))
 }
@@ -136,6 +143,8 @@ fun OverlayHost(overlay: Overlay?, modifier: Modifier = Modifier, onCovered: (Bo
         motion.style == DesignStyle.Papercut -> slideInVertically(motion.settle()) { -it } to slideOutVertically(motion.page()) { -it }
         motion.style == DesignStyle.Poster -> slideInVertically(motion.settle()) { it } to slideOutVertically(motion.settle()) { it }
         motion.style == DesignStyle.Dials -> (scaleIn(motion.page(), 1.15f) + fadeIn(motion.fade(200))) to (scaleOut(motion.page(), 1.15f) + fadeOut(motion.fade(220)))
+        motion.style == DesignStyle.Watercolour -> fadeIn(tween(520)) to fadeOut(tween(360))
+        motion.style == DesignStyle.Pixel -> slideInVertically(tween(320, easing = Stepped)) { it } to slideOutVertically(tween(320, easing = Stepped)) { it }
         // The picture opens from a bright line, as a tube does when switched on.
         motion.style == DesignStyle.Phosphor -> expandVertically(motion.page(), Alignment.CenterVertically) to shrinkVertically(motion.page(), Alignment.CenterVertically)
         else -> (slideInVertically(motion.settle()) { it / 3 } + fadeIn(motion.fade(240)) + scaleIn(motion.settle(), 0.96f, TransformOrigin(0.5f, 1f))) to

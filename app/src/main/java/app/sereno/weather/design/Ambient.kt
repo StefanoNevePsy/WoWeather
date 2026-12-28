@@ -42,7 +42,7 @@ fun AmbientClock(content: @Composable () -> Unit) {
     val motion = Sereno.motion
     val time = remember { mutableFloatStateOf(REST) }
     // The terminal refreshes visibly, like the hardware it imitates.
-    val interval = if (motion.style == DesignStyle.Phosphor) 80_000_000L else 30_000_000L
+    val interval = when (motion.style) { DesignStyle.Phosphor -> 80_000_000L; DesignStyle.Pixel -> 60_000_000L; else -> 30_000_000L }
     LaunchedEffect(motion.ambientEnabled, interval) {
         if (!motion.ambientEnabled) { time.floatValue = REST; return@LaunchedEffect }
         val start = withFrameNanos { it }
@@ -118,6 +118,11 @@ fun Modifier.reveal(state: RevealState): Modifier = composed {
                     cameraDistance = 14f * density
                 }
                 DesignStyle.Phosphor -> alpha = if (p <= 0.02f) 0f else 1f
+                // Soaking into the sheet: no movement, only colour arriving.
+                DesignStyle.Watercolour -> alpha = p.coerceIn(0f, 1f)
+                // A tube striking: two short tries, then it holds.
+                DesignStyle.Neon -> alpha = when { p < 0.12f -> 0.15f; p < 0.2f -> 0.75f; p < 0.34f -> 0.2f; p < 0.46f -> 0.9f; p < 0.54f -> 0.5f; else -> 1f }
+                DesignStyle.Pixel -> translationY = kotlin.math.round((1f - p) * 14f) * 5f * density
             }
         }
 }

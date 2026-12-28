@@ -84,6 +84,9 @@ fun Conditions(items: List<Condition>) {
         DesignStyle.Poster -> PosterList(items)
         DesignStyle.Dials -> Grid(items, 3, 10.dp) { DialTile(it) }
         DesignStyle.Phosphor -> items.forEach { PhosphorLine(it) }
+        DesignStyle.Watercolour -> Grid(items, 2, 16.dp) { WashWell(it) }
+        DesignStyle.Neon -> Grid(items, 3, 12.dp) { NeonRing(it) }
+        DesignStyle.Pixel -> items.forEach { PixelStat(it) }
     }
 }
 

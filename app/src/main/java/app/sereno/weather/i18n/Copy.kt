@@ -356,6 +356,9 @@ class Copy(val lang: Lang) {
         app.sereno.weather.design.DesignStyle.Poster -> t("Manifesto", "Poster")
         app.sereno.weather.design.DesignStyle.Dials -> t("Strumenti", "Dials")
         app.sereno.weather.design.DesignStyle.Phosphor -> t("Fosfori", "Phosphor")
+        app.sereno.weather.design.DesignStyle.Watercolour -> t("Acquerello", "Watercolour")
+        app.sereno.weather.design.DesignStyle.Neon -> t("Neon", "Neon")
+        app.sereno.weather.design.DesignStyle.Pixel -> t("Pixel", "Pixel")
     }
     val lightingTitle get() = t("Chiaro o scuro", "Light or dark")
 

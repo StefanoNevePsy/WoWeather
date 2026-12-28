@@ -197,6 +197,12 @@ private val DialMono = FontFamily(
     Font(R.font.dial_mono, FontWeight.Normal),
     Font(R.font.dial_mono_bold, FontWeight.Bold),
 )
+private val WashDisplay = FontFamily(Font(R.font.wash_display, FontWeight.Bold))
+private val WashText = FontFamily(Font(R.font.wash_regular, FontWeight.Normal), Font(R.font.wash_bold, FontWeight.Bold))
+private val NeonDisplay = FontFamily(Font(R.font.neon_display, FontWeight.Normal))
+private val NeonText = FontFamily(Font(R.font.neon_regular, FontWeight.Normal), Font(R.font.neon_bold, FontWeight.Bold))
+private val PixelDisplay = FontFamily(Font(R.font.pixel_display, FontWeight.Normal))
+private val PixelText = FontFamily(Font(R.font.pixel_text, FontWeight.Normal))
 private val Tube = FontFamily(Font(R.font.phosphor, FontWeight.Normal))
 
 /** One typographic system per design language. */
@@ -221,6 +227,21 @@ object Typography {
         DesignStyle.Phosphor -> build(
             display = Tube, displayWeight = FontWeight.Normal, displaySize = 150, displayTracking = 0f,
             text = Tube, strong = FontWeight.Normal, labelTracking = 0.02f, labelSize = 18f, titleSize = 32,
+            bodySize = 20f, captionSize = 17f, tickSize = 14f,
+        )
+        DesignStyle.Watercolour -> build(
+            display = WashDisplay, displayWeight = FontWeight.Bold, displaySize = 190, displayTracking = -0.02f,
+            text = WashText, strong = FontWeight.Bold, labelTracking = 0f, labelSize = 29f, labelFamily = WashDisplay,
+            titleSize = 38, bodySize = 16.5f, captionSize = 14.5f, tickSize = 11.5f,
+        )
+        DesignStyle.Neon -> build(
+            display = NeonDisplay, displayWeight = FontWeight.Normal, displaySize = 150, displayTracking = -0.01f,
+            text = NeonText, strong = FontWeight.Bold, labelTracking = 0.01f, labelSize = 19f, labelFamily = NeonDisplay,
+            labelWeight = FontWeight.Normal, titleSize = 29, bodySize = 16f, captionSize = 14f, tickSize = 11.5f,
+        )
+        DesignStyle.Pixel -> build(
+            display = PixelDisplay, displayWeight = FontWeight.Normal, displaySize = 170, displayTracking = 0f,
+            text = PixelText, strong = FontWeight.Normal, labelTracking = 0.02f, labelSize = 21f, titleSize = 34,
             bodySize = 20f, captionSize = 17f, tickSize = 14f,
         )
     }

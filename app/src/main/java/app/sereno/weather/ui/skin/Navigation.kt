@@ -59,6 +59,9 @@ fun NavBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, modifie
         DesignStyle.Poster -> PosterNav(items, selected, onSelect, modifier)
         DesignStyle.Dials -> DialNav(items, selected, onSelect, modifier)
         DesignStyle.Phosphor -> PhosphorNav(items, selected, onSelect, modifier)
+        DesignStyle.Watercolour -> WashNav(items, selected, onSelect, modifier)
+        DesignStyle.Neon -> NeonNav(items, selected, onSelect, modifier)
+        DesignStyle.Pixel -> PixelNav(items, selected, onSelect, modifier)
     }
 } }
 
@@ -70,7 +73,7 @@ internal fun CapTextSize(max: Float, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Item(item: NavItem, on: Boolean, onClick: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) =
+internal fun Item(item: NavItem, on: Boolean, onClick: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) =
     Pressable(
         onClick,
         modifier.semantics { contentDescription = item.label; this.selected = on; role = Role.Tab },

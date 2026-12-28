@@ -42,6 +42,7 @@ import app.sereno.weather.design.Space
 import app.sereno.weather.design.WeatherGlyph
 import app.sereno.weather.design.fract
 import app.sereno.weather.design.scene.cut
+import app.sereno.weather.design.scene.wash
 import app.sereno.weather.domain.model.AlertKind
 import app.sereno.weather.domain.model.AlertSeverity
 import app.sereno.weather.domain.model.BlendedDay
@@ -116,7 +117,7 @@ fun AlertRow(
 private fun AlertMark(kind: AlertKind, colour: Color) {
     val time = LocalAmbient.current
     val moving = Sereno.motion.ambientEnabled
-    val square = Sereno.style == DesignStyle.Poster || Sereno.style == DesignStyle.Phosphor
+    val square = Sereno.style.blocky
     val ink = inkOn(colour)
     Box(
         Modifier.size(42.dp).drawBehind {
@@ -229,6 +230,30 @@ private fun RangeBar(day: BlendedDay, periodMin: Double, periodMax: Double, modi
             DesignStyle.Papercut -> {
                 drawLine(a.ink, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1.2f * density, alpha = 0.3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f * density, 4f * density)))
                 cut(Path().apply { moveTo(x, 1f); lineTo(x + w - 1f, 0f); lineTo(x + w, size.height); lineTo(x + 2f, size.height - 1f); close() }, data.forTemperature((lo + hi) / 2), 2f)
+            }
+            DesignStyle.Watercolour -> {
+                drawLine(a.ink, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1.1f * density, alpha = 0.28f)
+                val mid = data.forTemperature((lo + hi) / 2)
+                wash(app.sereno.weather.design.scene.Pigment.strokes[(lo.toInt() and 0xFF) % 3], mid, androidx.compose.ui.geometry.Rect(x - 3f * density, -4f * density, x + w + 3f * density, size.height + 4f * density), 0.95f)
+            }
+            DesignStyle.Neon -> {
+                val y = size.height / 2
+                drawLine(a.ink, Offset(0f, y), Offset(size.width, y), 1.4f * density, androidx.compose.ui.graphics.StrokeCap.Round, alpha = 0.16f)
+                val from2 = Offset(x + 2f * density, y); val to2 = Offset(x + w - 2f * density, y)
+                drawLine(ramp, from2, to2, 9f * density, androidx.compose.ui.graphics.StrokeCap.Round, alpha = 0.18f)
+                drawLine(ramp, from2, to2, 3.6f * density, androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(Color.White, from2, to2, 1.1f * density, androidx.compose.ui.graphics.StrokeCap.Round, alpha = 0.8f)
+            }
+            DesignStyle.Pixel -> {
+                val n = 18
+                val step = size.width / n
+                drawRect(app.sereno.weather.ui.skin.PixelLine)
+                for (i in 0 until n) {
+                    val cx = i * step
+                    val on = cx + step / 2 >= x && cx + step / 2 <= x + w
+                    val v = periodMin + (i + 0.5) / n * span
+                    drawRect(if (on) data.forTemperature(v) else Color.White, Offset(cx + density, 2f * density), Size(step - density, size.height - 4f * density), alpha = if (on) 1f else 0.15f)
+                }
             }
             DesignStyle.Poster -> { drawRect(a.ink, Offset(0f, size.height / 2 - density), Size(size.width, 2f * density)); drawRect(a.ink, Offset(x, 0f), Size(w, size.height)) }
             DesignStyle.Dials -> {

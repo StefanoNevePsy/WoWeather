@@ -25,6 +25,7 @@ import app.sereno.weather.design.SerenoTheme
 import app.sereno.weather.design.ThemeMode
 import app.sereno.weather.design.scene.LocalScene
 import app.sereno.weather.domain.mock.MockWeather
+import app.sereno.weather.domain.model.Coordinates
 import app.sereno.weather.i18n.Copy
 import app.sereno.weather.i18n.Lang
 import app.sereno.weather.ui.AppState
@@ -60,7 +61,10 @@ class LiveMapShots {
         assumeTrue(wanted.isNotEmpty())
         val now = System.currentTimeMillis() / 1000
         val copy = Copy(Lang.It)
-        val state = AppState(settings = SerenoSettings(language = Lang.It), copy = copy, places = listOf(MockWeather.correggio), selectedPlaceId = MockWeather.correggio.id)
+        // MAP_AT="51.5,-0.12" looks somewhere else, beyond the reach of the Italian radar.
+        val at = System.getenv("MAP_AT")?.split(',')?.map { it.toDouble() }
+        val place = if (at == null) MockWeather.correggio else MockWeather.correggio.copy(name = "Altrove", coordinates = Coordinates(at[0], at[1]))
+        val state = AppState(settings = SerenoSettings(language = Lang.It), copy = copy, places = listOf(place), selectedPlaceId = place.id)
         val cache = File("build/tmp/live-map").apply { mkdirs() }
         val http = Http(cache)
         val radar = RadarDpcProvider(http, cache)

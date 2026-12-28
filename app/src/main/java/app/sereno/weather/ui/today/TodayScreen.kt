@@ -175,7 +175,7 @@ private fun PlaceDots(state: AppState) {
     Canvas(Modifier.padding(start = 22.dp, top = 6.dp).height(8.dp).width((state.allPlaces.size * 13).dp).clearAndSetSemantics { }) {
         state.allPlaces.indices.forEach { i ->
             val at = Offset((i * 13 + 4) * density, size.height / 2)
-            if (a.style == DesignStyle.Poster || a.style == DesignStyle.Phosphor) drawRect(a.ink, at - Offset(3f * density, 3f * density), Size(6f * density, 6f * density), alpha = if (i == current) 1f else 0.35f)
+            if (a.style.blocky) drawRect(a.ink, at - Offset(3f * density, 3f * density), Size(6f * density, 6f * density), alpha = if (i == current) 1f else 0.35f)
             else drawCircle(a.ink, 3f * density, at, alpha = if (i == current) 1f else 0.38f)
         }
     }
@@ -293,6 +293,7 @@ private fun HourlySection(b: ForecastBundle, f: Formatter, copy: Copy, now: Long
                 SText(if (selected == null) copy.now else "${f.weekdayShort(shown.epochSeconds)} ${f.time(shown.epochSeconds)}", style = Sereno.type.caption, emphasis = 0.6f)
                 SText(copy.conditionName(WeatherCodes.condition(shown.weatherCode), WeatherCodes.intensity(shown.weatherCode)), style = Sereno.type.bodyStrong, maxLines = 2)
             }
+            Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
                 SText(f.temperature(shown.temperature), style = Sereno.type.dataLarge)
                 SText(
@@ -321,11 +322,12 @@ private fun chartDescription(hours: List<BlendedHour>, f: Formatter, copy: Copy)
 /** What the national radar sees around this place, and where it is heading. */
 @Composable
 private fun RadarSection(r: RadarOutlook, f: Formatter, copy: Copy, now: Long, onOpenMap: () -> Unit) {
-    val a = Sereno.atmosphere
-    val data = Sereno.data
     val time = LocalAmbient.current
     val moving = Sereno.motion.ambientEnabled
     Section(copy.radarTitle) {
+        // Read in here: the panel's ink is not the scene's.
+        val a = Sereno.atmosphere
+        val data = Sereno.data
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(104.dp).clearAndSetSemantics { }) {
                 val c = center
@@ -487,10 +489,10 @@ private fun SkySection(b: ForecastBundle, f: Formatter, copy: Copy, now: Long) {
     val day = b.today(now) ?: return
     val rise = day.sunriseEpoch ?: return
     val set = day.sunsetEpoch ?: return
-    val a = Sereno.atmosphere
     val moon = remember(now / 3600) { Astro.moon(now) }
     val reveal = LocalReveal
     Section(copy.skyTitle) {
+        val a = Sereno.atmosphere
         val seen = reveal.current
         val time = LocalAmbient.current
         val moving = Sereno.motion.ambientEnabled

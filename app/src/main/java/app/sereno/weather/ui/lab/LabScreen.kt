@@ -188,7 +188,6 @@ private fun AgreementReadout(
     formatter: Formatter,
     copy: Copy,
 ) {
-    val atmosphere = Sereno.atmosphere
     // With nothing selected, show the most *interesting* hour rather than the
     // first: the one where the models disagree most within the next day.
     val epoch = selectedEpoch ?: remember(seriesByModel, metric) {
@@ -203,9 +202,11 @@ private fun AgreementReadout(
     if (values.isEmpty()) return
 
     val spread = values.maxOf { it.second } - values.minOf { it.second }
-    val verdict = verdictFor(metric, spread, copy)
 
     Section("${formatter.weekdayShort(epoch)} ${formatter.time(epoch)}") {
+    // Read in here: the panel's colours are not the scene's.
+    val atmosphere = Sereno.atmosphere
+    val verdict = verdictFor(metric, spread, copy)
 
     values.forEach { (model, value) ->
         Row(
@@ -311,7 +312,7 @@ private fun WeightBar(weight: Float, modifier: Modifier = Modifier) {
     val a = Sereno.atmosphere
     val reveal = LocalReveal.current
     Canvas(modifier.height(9.dp).clearAndSetSemantics { }) {
-        val round = if (a.style == DesignStyle.Sky || a.style == DesignStyle.Papercut) CornerRadius(size.height / 2f) else CornerRadius.Zero
+        val round = if (!a.style.blocky && a.style != DesignStyle.Dials) CornerRadius(size.height / 2f) else CornerRadius.Zero
         drawRoundRect(a.ink, cornerRadius = round, alpha = 0.14f)
         drawRoundRect(a.accent, size = Size(size.width * weight.coerceIn(0f, 1f) * reveal.value.coerceIn(0f, 1f), size.height), cornerRadius = round)
     }

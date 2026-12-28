@@ -30,7 +30,13 @@ import app.sereno.weather.design.LocalAmbient
 import app.sereno.weather.design.LocalReveal
 import app.sereno.weather.design.SText
 import app.sereno.weather.design.Sereno
+import app.sereno.weather.design.fract
+import app.sereno.weather.design.scene.Pigment
 import app.sereno.weather.design.scene.cut
+import app.sereno.weather.design.scene.glow
+import app.sereno.weather.design.scene.wash
+import app.sereno.weather.ui.skin.pixelFrame
+import androidx.compose.ui.graphics.StrokeCap
 import app.sereno.weather.domain.model.Confidence
 import app.sereno.weather.domain.model.ConfidenceBand
 import app.sereno.weather.i18n.Copy
@@ -94,6 +100,45 @@ fun ConfidenceMeter(confidence: Confidence, copy: Copy, explanation: String?, fo
                 }
                 Spacer(Modifier.height(8.dp))
                 Bunting(score, colour)
+            }
+            DesignStyle.Watercolour, DesignStyle.Neon, DesignStyle.Pixel -> Column(Modifier.clearAndSetSemantics { contentDescription = spoken }) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    SText(band, Modifier.weight(1f), style = type.title, color = colour)
+                    RollingNumber("${confidence.percent}%", type.dataLarge)
+                }
+                Spacer(Modifier.height(10.dp))
+                val time = LocalAmbient.current
+                val moving = Sereno.motion.ambientEnabled
+                Canvas(Modifier.fillMaxWidth().height(if (a.style == DesignStyle.Watercolour) 30.dp else 20.dp)) {
+                    val w = size.width * score.coerceIn(0f, 1f)
+                    val d = density
+                    when (a.style) {
+                        DesignStyle.Watercolour -> {
+                            // How far the brush got before it ran dry.
+                            wash(Pigment.strokes[0], colour, androidx.compose.ui.geometry.Rect(0f, 0f, w, size.height), 0.85f)
+                            drawLine(a.ink, Offset(0f, size.height), Offset(size.width, size.height), 1.3f * d, alpha = 0.5f)
+                            for (i in 0..10) drawLine(a.ink, Offset(i * size.width / 10, size.height), Offset(i * size.width / 10, size.height - (if (i % 5 == 0) 9f else 5f) * d), 1.3f * d, alpha = 0.5f)
+                        }
+                        DesignStyle.Neon -> {
+                            val y = size.height / 2
+                            drawLine(a.ink, Offset(0f, y), Offset(size.width, y), 2.5f * d, StrokeCap.Round, alpha = 0.15f)
+                            listOf(12f to 0.1f, 7f to 0.25f, 3.4f to 1f).forEach { (wide, alpha) -> drawLine(colour, Offset(2f * d, y), Offset(w, y), wide * d, StrokeCap.Round, alpha = alpha) }
+                            drawLine(Color.White, Offset(2f * d, y), Offset(w, y), 1.2f * d, StrokeCap.Round, alpha = 0.8f)
+                            glow(colour, Offset(if (moving) w * fract(time.value * 0.22f) else w, y), 18f * d, 12f * d, 0.8f)
+                        }
+                        else -> {
+                            // Hearts would say too much; a stamina bar says enough.
+                            pixelFrame(app.sereno.weather.ui.skin.PixelLine, app.sereno.weather.ui.skin.PixelLine, Color.Transparent)
+                            val n = 20
+                            val u = 3f * d
+                            val step = (size.width - 2 * u) / n
+                            for (i in 0 until n) if (i < score * n) {
+                                drawRect(colour, Offset(u + i * step, u), Size(step - d, size.height - 2 * u))
+                                drawRect(Color.White, Offset(u + i * step, u), Size(step - d, u), alpha = 0.5f)
+                            }
+                        }
+                    }
+                }
             }
             DesignStyle.Sky -> Column(Modifier.clearAndSetSemantics { contentDescription = spoken }) {
                 Row(verticalAlignment = Alignment.Bottom) {

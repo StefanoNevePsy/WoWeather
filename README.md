@@ -39,10 +39,17 @@ Sereno APK that comes from anywhere else.
 - Gradle 8.13+ (a wrapper is included)
 - minSdk 26 (Android 8.0), targetSdk 36
 
-| Sky | Papercut | Poster | Dials | Phosphor |
-|---|---|---|---|---|
-| ![](docs/screenshots/sky.jpg) | ![](docs/screenshots/papercut.jpg) | ![](docs/screenshots/poster.jpg) | ![](docs/screenshots/dials.jpg) | ![](docs/screenshots/phosphor.jpg) |
-| ![](docs/screenshots/map-radar.jpg) | ![](docs/screenshots/days.jpg) | ![](docs/screenshots/map-satellite.jpg) | ![](docs/screenshots/lab.jpg) | ![](docs/screenshots/night.jpg) |
+| Sky | Papercut | Poster | Dials |
+|---|---|---|---|
+| ![](docs/screenshots/sky.jpg) | ![](docs/screenshots/papercut.jpg) | ![](docs/screenshots/poster.jpg) | ![](docs/screenshots/dials.jpg) |
+
+| Phosphor | Watercolour | Neon | Pixel |
+|---|---|---|---|
+| ![](docs/screenshots/phosphor.jpg) | ![](docs/screenshots/watercolour.jpg) | ![](docs/screenshots/neon.jpg) | ![](docs/screenshots/pixel.jpg) |
+
+| Radar | Days | Satellite | Models |
+|---|---|---|---|
+| ![](docs/screenshots/map-radar.jpg) | ![](docs/screenshots/days.jpg) | ![](docs/screenshots/map-satellite.jpg) | ![](docs/screenshots/lab.jpg) |
 
 ---
 
@@ -108,7 +115,7 @@ has to be reproducible, auditable and correct in two languages.
 
 ## Design
 
-Five languages, chosen in Settings, that share the facts and nothing else. Each
+Eight languages, chosen in Settings, that share the facts and nothing else. Each
 has its own scene, typeface, navigation, charts, controls and transitions:
 
 - **Sky**: the real sky, lit by where the sun or moon actually is
@@ -116,10 +123,15 @@ has its own scene, typeface, navigation, charts, controls and transitions:
 - **Poster**: one flat idea per kind of weather, set in huge type
 - **Dials**: aviation instruments, with needles that overshoot and settle
 - **Phosphor**: a pocket LCD by day, a glowing terminal by night
+- **Watercolour**: a painter's notebook, where every quantity is an amount of pigment
+- **Neon**: the weather as a glass sign above a wet street
+- **Pixel**: a side-scroller whose hero carries an umbrella when it rains
 
 There is no Material component anywhere; everything is drawn on
 `compose-foundation`. Continuous motion comes from a single throttled clock read
-only while drawing, and stops with reduced motion or battery saver.
+only while drawing, and stops with reduced motion or battery saver. Scenes are made of
+pictures prepared once; `FrameCostTest` fails if a style starts drawing outlines
+on every frame.
 
 ---
 
@@ -190,4 +202,5 @@ and pollen from CAMS. Radar: Radar-DPC, Dipartimento della Protezione Civile
 (CC BY-SA 4.0). Warnings: MeteoAlarm. Satellite and lightning: EUMETSAT. Radar
 outside Italy: RainViewer. Basemap © Esri, © OpenStreetMap contributors.
 Icons by [Lucide](https://lucide.dev) (ISC). Inter, Instrument Serif, Caprasimo,
-Nunito, Archivo, B612 and VT323 are under the SIL Open Font License.
+Nunito, Archivo, B612, VT323, Caveat, Alegreya Sans, Tilt Neon, Barlow and Jersey
+are under the SIL Open Font License.

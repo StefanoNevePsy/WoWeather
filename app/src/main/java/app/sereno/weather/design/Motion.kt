@@ -12,6 +12,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.IntOffset
 
+/** Seven frames and no in-between, as sprites move. */
+internal val Stepped = Easing { f -> if (f >= 1f) 1f else kotlin.math.floor(f * 7f) / 7f }
+
 /**
  * Sereno's motion language.
  *
@@ -41,6 +44,9 @@ class Motion(private val reduced: Boolean, val style: DesignStyle = DesignStyle.
             DesignStyle.Poster -> tween(240, easing = CubicBezierEasing(0.85f, 0f, 0.1f, 1f))
             DesignStyle.Dials -> spring(dampingRatio = 0.42f, stiffness = 90f)
             DesignStyle.Phosphor -> snap()
+            DesignStyle.Watercolour -> spring(dampingRatio = 0.95f, stiffness = 150f)
+            DesignStyle.Neon -> spring(dampingRatio = 0.7f, stiffness = 420f)
+            DesignStyle.Pixel -> tween(260, easing = Stepped)
         }
 
     fun offsetSettle(): FiniteAnimationSpec<IntOffset> =
@@ -76,6 +82,9 @@ class Motion(private val reduced: Boolean, val style: DesignStyle = DesignStyle.
         style == DesignStyle.Poster -> tween(420, easing = CubicBezierEasing(0.85f, 0f, 0.1f, 1f))
         style == DesignStyle.Dials -> spring(dampingRatio = 0.55f, stiffness = 120f)
         style == DesignStyle.Phosphor -> tween(700, easing = LinearEasing)
+        style == DesignStyle.Watercolour -> tween(1300, easing = easeOut)
+        style == DesignStyle.Neon -> tween(800, easing = LinearEasing)
+        style == DesignStyle.Pixel -> tween(420, easing = Stepped)
         else -> tween(720, easing = easeOut)
     }
 

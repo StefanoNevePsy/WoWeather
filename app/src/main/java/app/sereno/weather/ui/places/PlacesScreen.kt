@@ -125,6 +125,8 @@ private fun SearchField(
                     DesignStyle.Sky -> drawRoundRect(atmosphere.ink, cornerRadius = CornerRadius(size.height / 2), alpha = 0.08f)
                     DesignStyle.Papercut -> drawRoundRect(atmosphere.ink, cornerRadius = CornerRadius(6 * d), alpha = 0.09f)
                     DesignStyle.Dials -> drawRoundRect(Color.Black, cornerRadius = CornerRadius(6 * d), alpha = 0.22f)
+                    DesignStyle.Watercolour -> drawLine(atmosphere.ink, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.6f * d, alpha = 0.6f)
+                    DesignStyle.Neon -> drawRoundRect(atmosphere.second, cornerRadius = CornerRadius(12 * d), alpha = 0.8f, style = Stroke(1.6f * d))
                     else -> drawRect(atmosphere.ink, style = Stroke(2 * d))
                 }
             }

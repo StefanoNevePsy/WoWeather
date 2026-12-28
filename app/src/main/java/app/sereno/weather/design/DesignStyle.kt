@@ -22,7 +22,22 @@ enum class DesignStyle {
     Dials,
 
     /** A cathode-ray terminal. */
-    Phosphor;
+    Phosphor,
+
+    /** A painter's notebook: pigment that spreads in water, and a pen. */
+    Watercolour,
+
+    /** Glass tubes over a wet street at night. */
+    Neon,
+
+    /** A sixteen-bit side-scroller. */
+    Pixel;
+
+    /** Square corners and no smooth curves. */
+    val blocky: Boolean get() = this == Poster || this == Phosphor || this == Pixel
+
+    /** Content lies on one continuous sheet rather than on separate panels. */
+    val sheeted: Boolean get() = this == Sky || this == Watercolour
 
     companion object {
         fun fromName(name: String?): DesignStyle = entries.firstOrNull { it.name == name } ?: Sky

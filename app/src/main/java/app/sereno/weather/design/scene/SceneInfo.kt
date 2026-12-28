@@ -43,5 +43,8 @@ fun Scene(modifier: Modifier = Modifier, scroll: () -> Float = { 0f }) {
         DesignStyle.Poster -> PosterScene(info, full, scroll)
         DesignStyle.Dials -> DialScene(full)
         DesignStyle.Phosphor -> PhosphorScene(info, full)
+        DesignStyle.Watercolour -> WashScene(info, full, scroll)
+        DesignStyle.Neon -> NeonScene(info, full, scroll)
+        DesignStyle.Pixel -> PixelScene(info, full, scroll)
     }
 }

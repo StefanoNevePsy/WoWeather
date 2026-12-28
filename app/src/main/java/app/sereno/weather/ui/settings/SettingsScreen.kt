@@ -8,8 +8,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -166,13 +168,14 @@ fun SettingsScreen(
     }
 }
 
-/** Five small live screens. Each one is the real scene in its real typeface, not a picture of it. */
+/** Small live screens, of which only those in sight are running. Each one is the real scene in its real typeface, not a picture of it. */
 @Composable
 private fun StylePicker(current: DesignStyle, mood: Mood, mode: ThemeMode, copy: Copy, onPick: (Offset, DesignStyle) -> Unit) {
     val accent = Sereno.atmosphere.accent
     val reduced = Sereno.motion.reduceMotion
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        DesignStyle.entries.forEach { style ->
+    val list = rememberLazyListState((current.ordinal - 1).coerceAtLeast(0))
+    LazyRow(Modifier.fillMaxWidth(), list, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(DesignStyle.entries, key = { it.name }) { style ->
             val chosen = style == current
             var middle by remember { mutableStateOf(Offset.Zero) }
             Column(
@@ -190,7 +193,7 @@ private fun StylePicker(current: DesignStyle, mood: Mood, mode: ThemeMode, copy:
                 ) {
                     SerenoTheme(mood, mode, style, reduced) {
                         Scene(Modifier.fillMaxSize())
-                        SText("21°", Modifier.align(if (style == DesignStyle.Poster) Alignment.BottomStart else Alignment.TopStart).offset(9.dp, if (style == DesignStyle.Poster) 0.dp else 10.dp), style = Sereno.type.display.copy(fontSize = if (style == DesignStyle.Poster) 60.sp else 42.sp, lineHeight = 60.sp), maxLines = 1)
+                        SText("21°", Modifier.align(if (style == DesignStyle.Neon) Alignment.BottomCenter else if (style == DesignStyle.Poster) Alignment.BottomStart else Alignment.TopStart).offset(if (style == DesignStyle.Neon) 0.dp else 9.dp, if (style == DesignStyle.Poster) 0.dp else 10.dp), style = Sereno.type.display.copy(fontSize = if (style == DesignStyle.Poster) 60.sp else 42.sp, lineHeight = 60.sp), maxLines = 1)
                     }
                 }
                 Spacer(Modifier.height(7.dp))

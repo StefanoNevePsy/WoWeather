@@ -69,6 +69,8 @@ import app.sereno.weather.ui.Formatter
 import app.sereno.weather.ui.components.IconAction
 import app.sereno.weather.ui.components.SegmentedControl
 import app.sereno.weather.ui.skin.handCut
+import app.sereno.weather.ui.skin.pixelFrame
+import app.sereno.weather.ui.skin.tube
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -405,6 +407,9 @@ private fun mapTones(a: Atmosphere, dark: Boolean): Pair<Color, Color> = when (a
     DesignStyle.Papercut -> if (dark) Color(0xFF1C2A52) to Color(0xFF4A4C7A) else Color(0xFF9CCBCB) to Color(0xFFF8E9C9)
     DesignStyle.Poster -> if (dark) Color(0xFF111111) to Color(0xFF3A3A38) else Color(0xFFE2DDCF) to Color(0xFFFFFDF6)
     DesignStyle.Dials -> if (dark) Color(0xFF0B0D0E) to Color(0xFF2A2E30) else Color(0xFFC9C5B8) to Color(0xFFF1EDE3)
+    DesignStyle.Watercolour -> if (dark) Color(0xFF1A2A50) to Color(0xFF46557A) else Color(0xFFA9CFE0) to Color(0xFFFAF4E4)
+    DesignStyle.Neon -> Color(0xFF07051A) to Color(0xFF2C2350)
+    DesignStyle.Pixel -> if (dark) Color(0xFF16164A) to Color(0xFF3E4A8A) else Color(0xFF6CB8F0) to Color(0xFFDCF0B0)
     DesignStyle.Phosphor -> a.panel to app.sereno.weather.design.lerpColor(a.panel, a.panelInk, 0.24f)
 }
 
@@ -465,6 +470,8 @@ private fun Modifier.plate(seed: Int): Modifier {
             when (a.style) {
                 DesignStyle.Papercut -> cut(sheet!!)
                 DesignStyle.Poster -> { drawRect(a.skyMid); drawRect(a.ink, style = Stroke(3 * d)) }
+                DesignStyle.Pixel -> pixelFrame(a.panel, app.sereno.weather.ui.skin.PixelLine, if (a.dark) Color(0xFF6A68C8) else Color.White)
+                DesignStyle.Neon -> { drawRoundRect(a.panel, cornerRadius = CornerRadius(16 * d)); tube(if (seed == 1) a.accent else a.second, Offset.Zero, size, 16 * d, 0.85f) }
                 DesignStyle.Phosphor -> { drawRect(a.skyMid); drawRect(a.ink, style = Stroke(1.5f * d)) }
                 else -> {
                     val r = CornerRadius((if (a.style == DesignStyle.Sky) 24 else 8) * d)
@@ -506,7 +513,7 @@ private fun Timeline(count: Int, index: Int, onSelect: (Int) -> Unit) {
             val w = (if (on) 4.5f else 3f) * density
             drawRoundRect(
                 if (on) a.accent else a.ink, Offset(x - w / 2, (size.height - h) / 2), Size(w, h),
-                if (a.style == DesignStyle.Poster || a.style == DesignStyle.Phosphor) CornerRadius.Zero else CornerRadius(w / 2), alpha = if (on) 1f else if (i < index) 0.6f else 0.3f,
+                if (a.style.blocky) CornerRadius.Zero else CornerRadius(w / 2), alpha = if (on) 1f else if (i < index) 0.6f else 0.3f,
             )
         }
     }

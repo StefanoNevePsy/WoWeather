@@ -11,6 +11,9 @@ object Skins {
         DesignStyle.Poster -> poster(mood, dark)
         DesignStyle.Dials -> dials(mood, dark)
         DesignStyle.Phosphor -> phosphor(mood, dark)
+        DesignStyle.Watercolour -> watercolour(mood, dark)
+        DesignStyle.Neon -> neon(mood)
+        DesignStyle.Pixel -> pixel(mood, dark)
     }
 
     fun data(style: DesignStyle, atmosphere: Atmosphere): DataColors = when (style) {
@@ -30,6 +33,9 @@ object Skins {
         DesignStyle.Poster -> 0.62f
         DesignStyle.Dials -> 0.36f
         DesignStyle.Phosphor -> 0.40f
+        DesignStyle.Watercolour -> 0.46f
+        DesignStyle.Neon -> 0.46f
+        DesignStyle.Pixel -> 0.55f
     }
 
     // --- Sky -------------------------------------------------------------------
@@ -140,6 +146,87 @@ object Skins {
             skyTop = Color(0xFFEFECE4), skyMid = Color(0xFFE5E1D7), skyLow = Color(0xFFD8D3C7),
             ink = Color(0xFF1D1C1A), accent = Color(0xFFD9480F), second = Color(0xFF2F7D5F),
             panel = Color(0xFFFBF9F3), panelInk = Color(0xFF1D1C1A), panelDark = false,
+        )
+    }
+
+    // --- Watercolour -------------------------------------------------------------------
+    // Here the three "sky" colours are paper, sky pigment and land pigment.
+
+    private fun watercolour(mood: Mood, dark: Boolean): Atmosphere {
+        val night = dark || mood.isNight
+        val c = if (night) when (mood) {
+            Mood.Rain -> longArrayOf(0xFF17212F, 0xFF3A5A78, 0xFF2C4A4C)
+            Mood.Thunder -> longArrayOf(0xFF1A1830, 0xFF4A4378, 0xFF2B3A48)
+            Mood.Snow -> longArrayOf(0xFF1D2A45, 0xFF5876A6, 0xFF8FA6C8)
+            Mood.Fog, Mood.Overcast -> longArrayOf(0xFF20252F, 0xFF4B566B, 0xFF39474A)
+            else -> longArrayOf(0xFF151C38, 0xFF35508F, 0xFF274A52)
+        } else when (mood) {
+            Mood.ClearDay -> longArrayOf(0xFFF8F2E4, 0xFF4E9FD1, 0xFF7C9A45)
+            Mood.PartlyDay -> longArrayOf(0xFFF8F2E4, 0xFF6BAACB, 0xFF84995A)
+            Mood.Rain -> longArrayOf(0xFFF2EFE6, 0xFF56809C, 0xFF587A6C)
+            Mood.Thunder -> longArrayOf(0xFFEFEBE4, 0xFF5F5C82, 0xFF4F6660)
+            Mood.Snow -> longArrayOf(0xFFF5F5F1, 0xFF9DB9D3, 0xFFA9BCCB)
+            Mood.Fog -> longArrayOf(0xFFF3F0E8, 0xFFA9AEAC, 0xFF98A394)
+            else -> longArrayOf(0xFFF4F0E6, 0xFF8E9DAA, 0xFF7D8C72)
+        }
+        return Atmosphere(
+            style = DesignStyle.Watercolour, mood = mood, dark = night,
+            skyTop = Color(c[0]), skyMid = Color(c[1]), skyLow = Color(c[2]),
+            ink = if (night) Color(0xFFF6EDD9) else Color(0xFF26283A),
+            accent = if (night) Color(0xFFF4B766) else Color(0xFFBE3F28),
+            second = if (night) Color(0xFF9CC4EE) else Color(0xFF2C5F92),
+            panel = if (night) Color(0xFF1B2340) else Color(0xFFFCF8EE),
+            panelInk = if (night) Color(0xFFF6EDD9) else Color(0xFF26283A),
+            panelDark = night,
+        )
+    }
+
+    // --- Neon --------------------------------------------------------------------------
+    // A sign is only a sign in the dark, so this one has no light version.
+
+    private fun neon(mood: Mood): Atmosphere {
+        val c = when (mood) {
+            Mood.ClearDay -> longArrayOf(0xFF1A0B42, 0xFF651A78, 0xFFFF6A5C, 0xFFFFA62B, 0xFFFF4FA0)
+            Mood.PartlyDay -> longArrayOf(0xFF140C3C, 0xFF4A2080, 0xFFE8608C, 0xFFFF9F45, 0xFF4DE1FF)
+            Mood.Rain -> longArrayOf(0xFF040A1C, 0xFF0B2A4C, 0xFF14708C, 0xFF35E0FF, 0xFFFF5AA8)
+            Mood.Thunder -> longArrayOf(0xFF080512, 0xFF2A1150, 0xFF7A2CC0, 0xFFFFE04A, 0xFFB98CFF)
+            Mood.Snow -> longArrayOf(0xFF081030, 0xFF24407E, 0xFF7FA6E6, 0xFFA6EEFF, 0xFFFF9AD0)
+            Mood.Fog, Mood.Overcast -> longArrayOf(0xFF0D0D1C, 0xFF2B2A4A, 0xFF6A6394, 0xFFFF9560, 0xFF9FC0FF)
+            else -> longArrayOf(0xFF04030F, 0xFF140A34, 0xFF4A1870, 0xFFFF58AE, 0xFF43E3FF)
+        }
+        return Atmosphere(
+            style = DesignStyle.Neon, mood = mood, dark = true,
+            skyTop = Color(c[0]), skyMid = Color(c[1]), skyLow = Color(c[2]),
+            ink = Color(0xFFF6F1FF), accent = Color(c[3]), second = Color(c[4]),
+            panel = Color(0xFF0D0A1C), panelInk = Color(0xFFF6F1FF), panelDark = true,
+        )
+    }
+
+    // --- Pixel -------------------------------------------------------------------------
+
+    private fun pixel(mood: Mood, dark: Boolean): Atmosphere {
+        val night = dark || mood.isNight
+        val c = if (night) when (mood) {
+            Mood.Rain, Mood.Overcast, Mood.Fog -> longArrayOf(0xFF141A34, 0xFF26345C, 0xFF465C84)
+            Mood.Thunder -> longArrayOf(0xFF120C28, 0xFF2C1C52, 0xFF5A3A88)
+            Mood.Snow -> longArrayOf(0xFF18244E, 0xFF34508E, 0xFF7898CC)
+            else -> longArrayOf(0xFF0C0C30, 0xFF1E2262, 0xFF4A3E98)
+        } else when (mood) {
+            Mood.ClearDay -> longArrayOf(0xFF2A78E4, 0xFF64B4FA, 0xFFC4F0FF)
+            Mood.PartlyDay -> longArrayOf(0xFF3C82D8, 0xFF7CBCEE, 0xFFD0EEF8)
+            Mood.Rain -> longArrayOf(0xFF4A6484, 0xFF6C8CA8, 0xFFA0B8C4)
+            Mood.Thunder -> longArrayOf(0xFF2E2850, 0xFF524A80, 0xFF8878AC)
+            Mood.Snow -> longArrayOf(0xFF6C94C4, 0xFFA0C4E4, 0xFFE4F2FC)
+            else -> longArrayOf(0xFF6E8298, 0xFF98AABA, 0xFFC8D2D8)
+        }
+        return Atmosphere(
+            style = DesignStyle.Pixel, mood = mood, dark = true,
+            skyTop = Color(c[0]), skyMid = Color(c[1]), skyLow = Color(c[2]),
+            ink = Color.White, accent = Color(0xFFFFD63A), second = Color(0xFFFF6A5A),
+            panel = if (night) Color(0xFF242260) else Color(0xFFFFF4D6),
+            panelInk = if (night) Color(0xFFFFFFFF) else Color(0xFF33213F),
+            panelDark = night,
+            panelAccent = if (night) Color(0xFFFFD63A) else Color(0xFFC92F2A),
         )
     }
 

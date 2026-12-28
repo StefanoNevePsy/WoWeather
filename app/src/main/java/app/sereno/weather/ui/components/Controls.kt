@@ -46,7 +46,13 @@ import app.sereno.weather.design.SGlyph
 import app.sereno.weather.design.SText
 import app.sereno.weather.design.Sereno
 import app.sereno.weather.design.Touch
+import app.sereno.weather.design.scene.Pigment
 import app.sereno.weather.design.scene.cut
+import app.sereno.weather.design.scene.glow
+import app.sereno.weather.design.scene.wash
+import app.sereno.weather.ui.skin.pixelFrame
+import app.sereno.weather.ui.skin.tube
+import androidx.compose.ui.graphics.drawscope.clipRect
 import app.sereno.weather.ui.skin.handCut
 import app.sereno.weather.ui.skin.luminance
 
@@ -85,6 +91,8 @@ fun <T> SegmentedControl(
                 ) {
                     val colour = when (style) {
                         DesignStyle.Poster, DesignStyle.Phosphor -> if (on) a.skyMid else a.ink
+                        DesignStyle.Neon -> if (on) app.sereno.weather.design.lerpColor(a.accent, Color.White, 0.5f) else a.ink
+                        DesignStyle.Pixel -> if (on) app.sereno.weather.ui.skin.PixelLine else a.ink
                         DesignStyle.Papercut -> if (on) inkOn(a.accent) else a.ink
                         else -> a.ink
                     }
@@ -109,6 +117,9 @@ private fun DrawScope.track(a: Atmosphere) {
             drawRoundRect(Color.Black, cornerRadius = CornerRadius(7f * d), alpha = 0.3f, style = Stroke(1f * d))
         }
         DesignStyle.Phosphor -> drawRect(a.ink, style = Stroke(1.3f * d), alpha = 0.7f)
+        DesignStyle.Watercolour -> drawLine(a.ink, Offset(0f, size.height - 2f * d), Offset(size.width, size.height - 2f * d), 1.3f * d, alpha = 0.35f)
+        DesignStyle.Neon -> { drawRoundRect(Color.Black, cornerRadius = CornerRadius(13f * d), alpha = 0.5f); drawRoundRect(a.ink, cornerRadius = CornerRadius(13f * d), alpha = 0.2f, style = Stroke(1f * d)) }
+        DesignStyle.Pixel -> pixelFrame(if (a.dark) Color(0xFF18163F) else Color(0xFFE4D2AC), app.sereno.weather.ui.skin.PixelLine, Color.Transparent)
     }
 }
 
@@ -121,6 +132,9 @@ private fun DrawScope.marker(a: Atmosphere, paper: app.sereno.weather.design.sce
         }
         DesignStyle.Papercut -> cut(paper!!)
         DesignStyle.Poster, DesignStyle.Phosphor -> drawRect(a.ink)
+        DesignStyle.Watercolour -> wash(Pigment.strokes[2], a.accent, androidx.compose.ui.geometry.Rect(-4f * d, size.height * 0.08f, size.width + 4f * d, size.height), 0.42f)
+        DesignStyle.Neon -> { drawRoundRect(a.accent, cornerRadius = CornerRadius(10f * d), alpha = 0.16f); tube(a.accent, Offset(1.5f * d, 1.5f * d), Size(size.width - 3f * d, size.height - 3f * d), 9f * d) }
+        DesignStyle.Pixel -> pixelFrame(Color(0xFFFFD63A), app.sereno.weather.ui.skin.PixelLine, Color(0xFFFFF4B0))
         DesignStyle.Dials -> {
             val face = if (a.dark) listOf(Color(0xFF4A4F53), Color(0xFF2B2E31)) else listOf(Color(0xFFFFFFFF), Color(0xFFE2DDD1))
             drawRoundRect(Brush.verticalGradient(face), cornerRadius = CornerRadius(5f * d))
@@ -178,6 +192,24 @@ private fun Switch(on: Boolean) {
                 drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xFF8C9094)), tip - Offset(3f * d, 3f * d), 11f * d), 9f * d, tip)
                 drawCircle(a.accent, 2.5f * d, Offset(size.width - 6f * d, 5f * d), alpha = p.coerceIn(0.15f, 1f))
             }
+            DesignStyle.Pixel -> {
+                pixelFrame(if (on) Color(0xFF3C9C40) else a.ink.copy(alpha = 0.35f), app.sereno.weather.ui.skin.PixelLine, Color.White.copy(alpha = 0.4f))
+                pixelFrame(Color.White, app.sereno.weather.ui.skin.PixelLine, Color.White, at = Offset(p * (size.width - size.height), 0f), box = Size(size.height, size.height))
+            }
+            DesignStyle.Neon -> {
+                val colour = app.sereno.weather.design.lerpColor(a.ink.copy(alpha = 0.35f), a.accent, p)
+                tube(colour, Offset(2f * d, 2f * d), Size(size.width - 4f * d, size.height - 4f * d), r, 0.35f + 0.65f * p.coerceIn(0f, 1f))
+                val at = Offset(r + p * (size.width - size.height), r)
+                glow(a.accent, at, r * 1.3f, alpha = p)
+                drawCircle(Color.White, r - 8f * d, at, alpha = 0.5f + 0.5f * p.coerceIn(0f, 1f))
+            }
+            DesignStyle.Watercolour -> {
+                // An outline in pen; switching on fills it with colour from the left.
+                clipRect(right = size.width * (0.5f + 0.5f * p.coerceIn(0f, 1f))) { wash(Pigment.blots[0], a.accent, androidx.compose.ui.geometry.Rect(-10f * d, -8f * d, size.width + 10f * d, size.height + 8f * d), p.coerceIn(0f, 1f) * 0.8f) }
+                drawRoundRect(a.ink, Offset(d, d), Size(size.width - 2f * d, size.height - 2f * d), CornerRadius(r), Stroke(1.5f * d))
+                val at = Offset(r + p * (size.width - size.height), r)
+                drawCircle(a.panel, r - 6f * d, at); drawCircle(a.ink, r - 6f * d, at, style = Stroke(1.5f * d))
+            }
             else -> {
                 val off = a.ink.copy(alpha = if (a.dark) 0.25f else 0.2f)
                 drawRoundRect(app.sereno.weather.design.lerpColor(off, a.accent, p), cornerRadius = CornerRadius(r))
@@ -206,7 +238,7 @@ fun ActionButton(
         primary -> if (style == DesignStyle.Poster || style == DesignStyle.Phosphor) a.ink else a.accent
         else -> Color.Transparent
     }
-    val ink = if (fill == Color.Transparent) a.ink else if (style == DesignStyle.Poster || style == DesignStyle.Phosphor) a.skyMid else inkOn(fill)
+    val ink = if (style == DesignStyle.Watercolour || style == DesignStyle.Neon) a.ink else if (style == DesignStyle.Pixel) (if (primary) app.sereno.weather.ui.skin.PixelLine else a.ink) else if (fill == Color.Transparent) a.ink else if (style == DesignStyle.Poster || style == DesignStyle.Phosphor) a.skyMid else inkOn(fill)
     Pressable(onClick, modifier.heightIn(min = Touch.min).graphicsLayer { if (!enabled) alpha = 0.45f }, enabled = enabled, contentAlignment = Alignment.Center, onClickLabel = label) {
         Row(
             Modifier
@@ -215,6 +247,9 @@ fun ActionButton(
                     onDrawBehind {
                         val d = density
                         when (style) {
+                            DesignStyle.Watercolour -> wash(Pigment.strokes[label.length % 3], if (primary) a.accent else a.second, androidx.compose.ui.geometry.Rect(-10f * d, -5f * d, size.width + 10f * d, size.height + 5f * d), if (primary) 0.55f else 0.28f)
+                            DesignStyle.Neon -> { drawRoundRect(a.accent, cornerRadius = CornerRadius(12f * d), alpha = if (primary) 0.2f else 0f); tube(if (primary) a.accent else a.ink, Offset.Zero, size, 12f * d, if (primary) 1f else 0.45f) }
+                            DesignStyle.Pixel -> pixelFrame(if (primary) Color(0xFFFFD63A) else a.panel, app.sereno.weather.ui.skin.PixelLine, if (primary) Color(0xFFFFF4B0) else Color.White.copy(alpha = 0.5f))
                             DesignStyle.Sky -> if (primary) drawRoundRect(fill, cornerRadius = CornerRadius(size.height / 2))
                             else drawRoundRect(a.ink, cornerRadius = CornerRadius(size.height / 2), alpha = 0.09f)
                             DesignStyle.Papercut -> cut(sheet!!)
@@ -242,9 +277,9 @@ fun ProgressTrack(fraction: Float, modifier: Modifier = Modifier) {
     val a = Sereno.atmosphere
     val p by animateFloatAsState(fraction.coerceIn(0f, 1f), Sereno.motion.fade(300), label = "progress")
     Canvas(modifier.fillMaxWidth().height(if (a.style == DesignStyle.Poster) 14.dp else 8.dp)) {
-        val r = if (a.style == DesignStyle.Sky || a.style == DesignStyle.Papercut) CornerRadius(size.height / 2) else CornerRadius.Zero
+        val r = if (!a.style.blocky && a.style != DesignStyle.Dials) CornerRadius(size.height / 2) else CornerRadius.Zero
         drawRoundRect(a.ink, cornerRadius = r, alpha = 0.16f)
-        if (a.style == DesignStyle.Phosphor || a.style == DesignStyle.Dials) {
+        if (a.style == DesignStyle.Phosphor || a.style == DesignStyle.Dials || a.style == DesignStyle.Pixel) {
             val n = 28
             for (i in 0 until (n * p).toInt()) drawRect(a.accent, Offset(i * size.width / n, 0f), Size(size.width / n * 0.74f, size.height))
         } else drawRoundRect(a.accent, size = Size(size.width * p, size.height), cornerRadius = r)

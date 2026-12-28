@@ -4,6 +4,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -88,6 +98,25 @@ fun SGlyph(
     val base = if (tint != Color.Unspecified) tint else atmosphere.ink
     val painter = rememberVectorPainter(ImageVector.vectorResource(glyph.res))
 
+    if (atmosphere.style == DesignStyle.Pixel) return Spacer(
+        modifier.size(size).then(if (contentDescription == null) Modifier.clearAndSetSemantics { } else Modifier.semantics { this.contentDescription = contentDescription })
+            .drawWithCache {
+                val side = 22
+                val image = ImageBitmap(side, side)
+                CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(image), Size(side.toFloat(), side.toFloat())) {
+                    with(painter) { draw(Size(side.toFloat(), side.toFloat())) }
+                }
+                // Hard edges: a cell is on or off.
+                val pixels = IntArray(side * side)
+                image.asAndroidBitmap().run {
+                    getPixels(pixels, 0, side, 0, 0, side, side)
+                    setPixels(IntArray(pixels.size) { if (pixels[it] ushr 24 > 96) -1 else 0 }, 0, side, 0, 0, side, side)
+                }
+                onDrawBehind {
+                    drawImage(image, dstSize = IntSize(this.size.width.toInt(), this.size.height.toInt()), filterQuality = FilterQuality.None, colorFilter = ColorFilter.tint(base.copy(alpha = base.alpha * (emphasis + (1f - emphasis) * 0.3f))))
+                }
+            },
+    )
     Image(
         painter = painter,
         contentDescription = contentDescription,
@@ -142,10 +171,12 @@ internal fun glyphInk(tint: Color = Color.Unspecified, emphasis: Float = 1f): Gl
         GlyphInk(
             style = a.style,
             ink = ink,
-            sun = part(if (a.style == DesignStyle.Papercut) a.second else if (a.isPanel) data.uv else a.accent),
-            drop = part(if (a.style == DesignStyle.Poster) a.ink else if (a.isPanel) data.precip else if (a.style == DesignStyle.Papercut) (if (a.dark) Color(0xFF9CC9F0) else Color(0xFF2F7FB5)) else a.second),
+            sun = part(if (a.style == DesignStyle.Pixel) (if (a.dark) Color(0xFFFFD63A) else Color(0xFFF08A1C)) else if (a.style == DesignStyle.Neon) Color(0xFFFFB13B) else if (a.style == DesignStyle.Papercut) a.second else if (a.isPanel) data.uv else a.accent),
+            drop = part(if (a.style == DesignStyle.Poster) a.ink else if (a.isPanel) data.precip else if (a.style == DesignStyle.Neon) Color(0xFF35E0FF) else if (a.style == DesignStyle.Pixel) Color(0xFF8FD4FF) else if (a.style == DesignStyle.Papercut) (if (a.dark) Color(0xFF9CC9F0) else Color(0xFF2F7FB5)) else a.second),
             bolt = part(if (a.isPanel && a.style == DesignStyle.Sky) data.uv else a.accent),
-            cloudFill = if (a.style == DesignStyle.Papercut) {
+            cloudFill = if (a.style == DesignStyle.Watercolour) (if (a.dark) Color(0xFF5F7FB4) else Color(0xFF8FB2CC))
+            else if (a.style == DesignStyle.Pixel) (if (a.dark) Color(0xFF6E78B8) else Color(0xFFFFFFFF))
+            else if (a.style == DesignStyle.Papercut) {
                 if (a.isPanel && !a.dark) Color(0xFFB9D4DE) else Color(0xFFFFFFFF)
             } else a.panel,
             shadow = Color(0xFF1A1420).copy(alpha = 0.28f),

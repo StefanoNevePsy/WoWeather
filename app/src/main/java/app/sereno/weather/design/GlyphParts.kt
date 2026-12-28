@@ -143,12 +143,13 @@ internal fun DrawScope.drawGlyph(
     ink: GlyphInk,
     moving: Boolean,
 ) {
-    if (ink.style == DesignStyle.Phosphor) return drawPixelGlyph(parts, side, t, draw, ink, moving)
+    if (ink.style == DesignStyle.Phosphor || ink.style == DesignStyle.Pixel) return drawPixelGlyph(parts, side, t, draw, ink, moving)
     val unit = side / 26f
     val width = when (ink.style) {
         DesignStyle.Poster -> 2.7f
         DesignStyle.Dials -> 1.5f
         DesignStyle.Papercut -> 2.3f
+        DesignStyle.Watercolour -> 1.35f
         else -> 1.75f
     }
     val cap = if (ink.style == DesignStyle.Poster) StrokeCap.Butt else StrokeCap.Round
@@ -185,6 +186,17 @@ internal fun DrawScope.drawGlyph(
                         if (part.role == Role.Back) lerpColor(ink.cloudFill, ink.ink, 0.18f) else ink.cloudFill
                     } else colour
                     drawPath(path, body, alpha = pose.alpha * draw, style = style)
+                } else if (ink.style == DesignStyle.Watercolour) {
+                    // Pigment first, not quite inside the lines; then the pen.
+                    if (part.role in PAPER_FILLED && draw > 0f) withTransform({ translate(0.7f, 0.8f) }) {
+                        drawPath(part.path, if (part.role == Role.Cloud || part.role == Role.Back) ink.cloudFill else colour, alpha = pose.alpha * draw * if (part.role == Role.Back) 0.3f else 0.5f)
+                    }
+                    val penned = part.role == Role.Cloud || part.role == Role.Back || part.role == Role.Core || part.role == Role.Moon
+                    drawPath(path, if (penned) ink.ink else colour, alpha = pose.alpha, style = Stroke(if (penned) width else 1.9f, cap = cap, join = join))
+                } else if (ink.style == DesignStyle.Neon) {
+                    drawPath(path, colour, alpha = pose.alpha * 0.16f, style = Stroke(5.4f, cap = cap, join = join))
+                    drawPath(path, colour, alpha = pose.alpha * 0.30f, style = Stroke(3.2f, cap = cap, join = join))
+                    drawPath(path, lerpColor(colour, Color.White, 0.35f), alpha = pose.alpha, style = Stroke(1.5f, cap = cap, join = join))
                 } else {
                     if (filled) drawPath(path, colour, alpha = pose.alpha)
                     drawPath(path, colour, alpha = pose.alpha, style = Stroke(width, cap = cap, join = join))
@@ -196,11 +208,11 @@ internal fun DrawScope.drawGlyph(
 
 private val PAPER_FILLED = setOf(Role.Core, Role.Moon, Role.Cloud, Role.Back, Role.Bolt)
 
-private class Pose(
+internal class Pose(
     val dx: Float = 0f, val dy: Float = 0f, val rotation: Float = 0f, val scale: Float = 1f, val alpha: Float = 1f,
 )
 
-private fun pose(role: Role, index: Int, count: Int, t: Float, moving: Boolean): Pose {
+internal fun pose(role: Role, index: Int, count: Int, t: Float, moving: Boolean): Pose {
     if (!moving) return Pose()
     val s = { rate: Float, phase: Float -> sin(t * rate + phase) }
     return when (role) {
@@ -240,10 +252,10 @@ private fun Part.trimmed(fraction: Float): Path {
 // --- Pixels ------------------------------------------------------------------
 
 private const val GRID = 26
-private val rasters = HashMap<Part, IntArray>()
+private val rasters = HashMap<Pair<Part, Boolean>, IntArray>()
 
 /** Which cells of a 26×26 grid a stroke covers: the icon as a character generator would hold it. */
-private fun raster(part: Part): IntArray = rasters.getOrPut(part) {
+private fun raster(part: Part, fill: Boolean = false): IntArray = rasters.getOrPut(part to fill) {
     val bitmap = Bitmap.createBitmap(GRID, GRID, Bitmap.Config.ARGB_8888)
     android.graphics.Canvas(bitmap).apply {
         translate(1f, 1f)
@@ -251,7 +263,7 @@ private fun raster(part: Part): IntArray = rasters.getOrPut(part) {
             part.path.asAndroidPath(),
             Paint().apply {
                 isAntiAlias = false
-                style = Paint.Style.STROKE
+                style = if (fill) Paint.Style.FILL else Paint.Style.STROKE
                 strokeWidth = 1.4f
                 strokeCap = Paint.Cap.ROUND
                 color = -1
@@ -276,11 +288,26 @@ private fun DrawScope.drawPixelGlyph(
         val dx = Math.round(pose.dx)
         val dy = Math.round(pose.dy)
         val alpha = if (pose.alpha > 0.66f) 1f else 0.5f
+        val full = ink.style == DesignStyle.Pixel
+        val body = when {
+            !full -> ink.ink
+            part.role == Role.Core || part.role == Role.Ray || part.role == Role.Moon -> ink.sun
+            part.role == Role.Drop || part.role == Role.Dot || part.role == Role.Flake -> ink.drop
+            part.role == Role.Bolt -> ink.bolt
+            else -> ink.ink
+        }
+        val box = if (full) cell * 1.02f else cell * 0.86f
+        if (full && (part.role == Role.Cloud || part.role == Role.Core || part.role == Role.Back || part.role == Role.Moon)) {
+            val fill = if (part.role == Role.Cloud || part.role == Role.Back) ink.cloudFill else ink.sun
+            raster(part, fill = true).forEach { i ->
+                if (i / GRID <= draw * GRID) drawRect(fill, Offset((i % GRID + dx) * cell, (i / GRID + dy) * cell), Size(box, box), alpha = alpha)
+            }
+        }
         raster(part).forEach { i ->
             val x = i % GRID + dx
             val y = i / GRID + dy
             if (y > draw * GRID) return@forEach
-            drawRect(ink.ink, Offset(x * cell, y * cell), Size(cell * 0.86f, cell * 0.86f), alpha = alpha)
+            drawRect(body, Offset(x * cell, y * cell), Size(box, box), alpha = alpha)
         }
     }
 }

@@ -65,12 +65,14 @@ import app.sereno.weather.design.hash
 import app.sereno.weather.design.rememberReveal
 import app.sereno.weather.design.reveal
 import app.sereno.weather.design.scene.cut
+import app.sereno.weather.design.scene.wash
 
 /** Side margin for text that sits directly on the scene. */
 val pageMargin: Dp
     @Composable get() = when (Sereno.style) {
         DesignStyle.Poster -> 18.dp
         DesignStyle.Phosphor -> 16.dp
+        DesignStyle.Watercolour -> 24.dp
         else -> 22.dp
     }
 
@@ -85,7 +87,7 @@ fun Page(
 ) {
     val covered = remember { mutableStateOf(false) }
     val bars = LocalBarInk.current
-    val sky = Sereno.style == DesignStyle.Sky
+    val sky = Sereno.style.sheeted
     LaunchedEffect(covered.value, sky) { bars.value = sky && covered.value }
     DisposableEffect(Unit) { onDispose { bars.value = false } }
     val status = WindowInsets.statusBars.getTop(LocalDensity.current)
@@ -128,6 +130,8 @@ private fun Sheet(modifier: Modifier, content: @Composable ColumnScope.() -> Uni
                 .padding(top = 6.dp),
             content = content,
         )
+    } else if (Sereno.style == DesignStyle.Watercolour) OnPanel {
+        Column(modifier.fillMaxWidth().heightIn(min = LocalConfiguration.current.screenHeightDp.dp).washSheet(Sereno.atmosphere.panel).padding(top = 12.dp), content = content)
     } else Column(modifier.fillMaxWidth(), content = content)
 }
 
@@ -178,6 +182,9 @@ fun Section(
             }
             DesignStyle.Dials -> Module(title, trailing, modifier.reveal(state), content)
             DesignStyle.Phosphor -> TubeBox(title, trailing, state, modifier, content)
+            DesignStyle.Watercolour -> WashSection(title, trailing, state, modifier.reveal(state), content)
+            DesignStyle.Neon -> NeonSection(title, trailing, modifier.reveal(state), content)
+            DesignStyle.Pixel -> PixelSection(title, trailing, modifier.reveal(state), content)
         }
     }
 }
@@ -202,7 +209,8 @@ fun SectionLabel(
                 text.uppercase(), Modifier.weight(1f).semantics { heading() }, style = type.label, emphasis = 0.7f, maxLines = 1,
             )
             DesignStyle.Phosphor -> SText(text.uppercase(), Modifier.weight(1f).semantics { heading() }, style = type.label)
-            DesignStyle.Papercut -> SText(text, Modifier.weight(1f).semantics { heading() }, style = type.label)
+            DesignStyle.Pixel -> SText(text.uppercase(), Modifier.weight(1f).semantics { heading() }, style = type.label)
+            else -> SText(text, Modifier.weight(1f).semantics { heading() }, style = type.label)
         }
         if (trailing != null) trailing()
     }
@@ -377,6 +385,9 @@ fun Rule(modifier: Modifier = Modifier) {
                         line(Color.Black, y - 0.5f * d, 0.8f * d, if (a.dark) 0.6f else 0.16f)
                         line(Color.White, y + 0.4f * d, 0.8f * d, if (a.dark) 0.07f else 0.8f)
                     }
+                    DesignStyle.Watercolour -> wash(app.sereno.weather.design.scene.Pigment.strokes[1], a.ink, androidx.compose.ui.geometry.Rect(0f, y - 1.6f * d, size.width, y + 1.6f * d), 0.4f)
+                    DesignStyle.Neon -> { line(a.second, y, 3.5f * d, 0.12f); line(a.second, y, 1f * d, 0.55f) }
+                    DesignStyle.Pixel -> line(a.ink, y, 3f * d, 0.35f, PathEffect.dashPathEffect(floatArrayOf(3f * d, 3f * d)))
                     DesignStyle.Phosphor -> line(a.ink, y, 1.2f * d, 0.4f, PathEffect.dashPathEffect(floatArrayOf(6f * d, 5f * d)))
                 }
             },

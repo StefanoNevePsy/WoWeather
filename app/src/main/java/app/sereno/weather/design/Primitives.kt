@@ -124,7 +124,7 @@ fun Pressable(
     val pressed by interaction.collectIsPressedAsState()
     val motion = Sereno.motion
     val style = Sereno.style
-    val depth = when (style) { DesignStyle.Sky, DesignStyle.Papercut -> 3f; DesignStyle.Dials -> 1.5f; else -> 0f }
+    val depth = when (style) { DesignStyle.Sky, DesignStyle.Papercut -> 3f; DesignStyle.Dials -> 1.5f; DesignStyle.Watercolour -> 2f; DesignStyle.Neon -> 2f; else -> 0f }
 
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 1f - (1f - pressScale) * depth else 1f,
@@ -145,6 +145,7 @@ fun Pressable(
                 this.alpha = alpha
                 // Paper bends towards the finger; a machine button sinks.
                 if (style == DesignStyle.Papercut) rotationZ = (1f - scale) * 40f
+                if (style == DesignStyle.Pixel && alpha < 0.95f) translationY = 3f * density
                 if (style == DesignStyle.Dials) translationY = (1f - alpha) * 5f * density
             }
             .clickable(

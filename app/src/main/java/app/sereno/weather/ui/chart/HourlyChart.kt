@@ -134,7 +134,7 @@ fun HourlyChart(
             if (!h.isDay && from < 0) from = i
             if (from >= 0 && (h.isDay || i == hours.lastIndex)) {
                 val end = if (h.isDay) i else i + 1
-                if (a.style != DesignStyle.Phosphor && a.style != DesignStyle.Poster) {
+                if (!a.style.blocky) {
                     drawRoundRect(a.ink, Offset(left + from * step, 0f), Size((end - from) * step, base), alpha = 0.055f, cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f * density))
                 }
                 from = -1
@@ -182,7 +182,7 @@ fun HourlyChart(
             val hi = hours.indices.maxBy { hours[it].temperature ?: -99.0 }
             val lo = hours.indices.minBy { hours[it].temperature ?: 99.0 }
             text(formatter.temperature(hours[hi].temperature), strong, x(hi), points[hi].y - 21.dp.toPx())
-            if (hi != lo && a.style != DesignStyle.Papercut && a.style != DesignStyle.Poster && a.style != DesignStyle.Phosphor) {
+            if (hi != lo && a.style != DesignStyle.Papercut && !a.style.blocky) {
                 text(formatter.temperature(hours[lo].temperature), strong, x(lo), points[lo].y + 7.dp.toPx())
             }
         }

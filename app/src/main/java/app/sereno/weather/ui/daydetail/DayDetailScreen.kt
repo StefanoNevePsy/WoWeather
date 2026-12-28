@@ -68,7 +68,12 @@ fun DayDetailScreen(
         rememberScrollState(), modifier, header = header,
         hero = {
             // On a poster the numbers would sit on the pattern, so here the sheet stays blank.
-            val blank = if (Sereno.style == DesignStyle.Poster) Modifier.background(Sereno.atmosphere.skyMid) else Modifier
+            val blank = when (Sereno.style) {
+                DesignStyle.Poster -> Modifier.background(Sereno.atmosphere.skyMid)
+                // The sign behind shows the weather now, not that of the day on this page.
+                DesignStyle.Neon -> Modifier.background(Sereno.atmosphere.skyTop)
+                else -> Modifier
+            }
             Row(blank.fillMaxWidth().padding(horizontal = pageMargin).padding(top = 14.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     RollingNumber(formatter.temperature(day.temperatureMax), Sereno.type.displaySmall)
@@ -137,8 +142,8 @@ private fun Scenarios(day: EnsembleDay, f: Formatter, copy: Copy) = Section(copy
             val at = androidx.compose.ui.geometry.Offset(step * (i % columns + 0.5f), size.height / 3 * (i / columns + 0.5f))
             val wet = i < day.wetMembers
             if (i > shown) continue
-            if (a.style == app.sereno.weather.design.DesignStyle.Poster || a.style == app.sereno.weather.design.DesignStyle.Phosphor) {
-                drawRect(if (wet) a.accent else a.ink, at - androidx.compose.ui.geometry.Offset(r, r), androidx.compose.ui.geometry.Size(r * 2, r * 2), alpha = if (wet) 1f else 0.22f)
+            if (a.style.blocky) {
+                drawRect(if (!wet) a.ink else if (a.style == app.sereno.weather.design.DesignStyle.Pixel) data.precip else a.accent, at - androidx.compose.ui.geometry.Offset(r, r), androidx.compose.ui.geometry.Size(r * 2, r * 2), alpha = if (wet) 1f else 0.22f)
             } else drawCircle(if (wet) data.precip else a.ink, r, at, alpha = if (wet) 1f else 0.16f)
         }
     }

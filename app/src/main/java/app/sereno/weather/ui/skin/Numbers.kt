@@ -84,6 +84,9 @@ private fun digit(language: DesignStyle, still: Boolean, index: Int): ContentTra
     }
     val lag = index * 70
     return when (language) {
+        DesignStyle.Watercolour -> (fadeIn(tween(900, lag)) + scaleIn(tween(1100, lag, CubicBezierEasing(0.16f, 1f, 0.3f, 1f)), 0.86f)) togetherWith fadeOut(tween(500))
+        DesignStyle.Neon -> fadeIn(androidx.compose.animation.core.keyframes { durationMillis = 620 + lag; 0f at lag; 0.8f at lag + 60; 0.15f at lag + 130; 0.9f at lag + 220; 0.35f at lag + 300; 1f at lag + 420 }) togetherWith fadeOut(tween(90))
+        DesignStyle.Pixel -> slideInVertically(tween(300, lag, app.sereno.weather.design.Stepped)) { -it / 2 } togetherWith fadeOut(tween(1))
         DesignStyle.Papercut -> (
             slideInVertically(spring(0.5f, Spring.StiffnessLow)) { -it } + fadeIn(tween(120, lag))
             ) togetherWith (slideOutVertically(tween(200)) { it / 2 } + fadeOut(tween(160)))

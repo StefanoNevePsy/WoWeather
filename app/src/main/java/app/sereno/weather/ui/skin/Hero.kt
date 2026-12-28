@@ -79,7 +79,7 @@ data class HeroContent(
     val lamps: List<String>,
 )
 
-/** The headline. Five layouts that have nothing in common but the facts. */
+/** The headline. Eight layouts that have nothing in common but the facts. */
 @Composable
 fun Hero(content: HeroContent) {
     when (Sereno.style) {
@@ -88,11 +88,14 @@ fun Hero(content: HeroContent) {
         DesignStyle.Poster -> PosterHero(content)
         DesignStyle.Dials -> DialHero(content)
         DesignStyle.Phosphor -> PhosphorHero(content)
+        DesignStyle.Watercolour -> WashHero(content)
+        DesignStyle.Neon -> NeonHero(content)
+        DesignStyle.Pixel -> PixelHero(content)
     }
 }
 
 @Composable
-private fun screenFraction(f: Float) = (LocalConfiguration.current.screenHeightDp * f).dp
+internal fun screenFraction(f: Float) = (LocalConfiguration.current.screenHeightDp * f).dp
 
 // --- Sky -------------------------------------------------------------------------
 
@@ -388,7 +391,7 @@ private fun PhosphorHero(h: HeroContent) {
  * or a third digit would push it off the screen.
  */
 @Composable
-private fun giant(size: Int, line: Int, text: String): androidx.compose.ui.text.TextStyle {
+internal fun giant(size: Int, line: Int, text: String): androidx.compose.ui.text.TextStyle {
     val scale = minOf(1f, 3.1f / text.length) * minOf(1f, LocalConfiguration.current.screenWidthDp / 400f) / LocalDensity.current.fontScale
     return Sereno.type.display.copy(fontSize = (size * scale).sp, lineHeight = (line * scale).sp)
 }
