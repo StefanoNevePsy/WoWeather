@@ -73,7 +73,8 @@ fun SerenoTheme(
         else -> systemDark
     }
 
-    val atmosphere = animated(remember(style, mood, dark) { Skins.atmosphere(style, mood, dark) })
+    val settled = remember(style, mood, dark) { Skins.atmosphere(style, mood, dark) }
+    val atmosphere = animated(settled)
     val typography = remember(style) { Typography.forStyle(style) }
     val data = remember(atmosphere) { Skins.data(style, atmosphere) }
 
@@ -82,6 +83,7 @@ fun SerenoTheme(
 
     CompositionLocalProvider(
         LocalAtmosphere provides atmosphere,
+        LocalSettledAtmosphere provides settled,
         LocalTypography provides typography,
         LocalDataColors provides data,
         LocalMotion provides motion,
@@ -89,6 +91,9 @@ fun SerenoTheme(
         content = content,
     )
 }
+
+/** The colours the theme is heading for, for scenes that prepare pictures instead of recolouring every frame. */
+internal val LocalSettledAtmosphere = androidx.compose.runtime.staticCompositionLocalOf<Atmosphere> { error("No theme") }
 
 /**
  * Honours both the platform "remove animations" accessibility setting and

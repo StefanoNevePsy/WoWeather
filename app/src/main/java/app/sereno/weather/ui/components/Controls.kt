@@ -71,7 +71,7 @@ fun <T> SegmentedControl(
         val slot = maxWidth / options.size
         val x by animateDpAsState(slot * index, Sereno.motion.settle(), label = "segment")
         Box(Modifier.offset(x = x).width(slot).height(height).drawWithCache {
-            val paper = if (style == DesignStyle.Papercut) handCut(size, density, 41, 1.2f) else null
+            val paper = if (style == DesignStyle.Papercut) app.sereno.weather.design.scene.Cutout(handCut(size, density, 41, 1.2f), a.accent, 3f) else null
             onDrawBehind { marker(a, paper) }
         })
         Row(Modifier.fillMaxWidth()) {
@@ -112,14 +112,14 @@ private fun DrawScope.track(a: Atmosphere) {
     }
 }
 
-private fun DrawScope.marker(a: Atmosphere, paper: androidx.compose.ui.graphics.Path?) {
+private fun DrawScope.marker(a: Atmosphere, paper: app.sereno.weather.design.scene.Cutout?) {
     val d = density
     when (a.style) {
         DesignStyle.Sky -> {
             drawRoundRect(Color.Black, Offset(0f, 1.5f * d), size, CornerRadius(size.height / 2), alpha = 0.10f)
             drawRoundRect(if (a.dark) Color(0xFF33425A) else Color.White, cornerRadius = CornerRadius(size.height / 2))
         }
-        DesignStyle.Papercut -> cut(paper!!, a.accent, 3f)
+        DesignStyle.Papercut -> cut(paper!!)
         DesignStyle.Poster, DesignStyle.Phosphor -> drawRect(a.ink)
         DesignStyle.Dials -> {
             val face = if (a.dark) listOf(Color(0xFF4A4F53), Color(0xFF2B2E31)) else listOf(Color(0xFFFFFFFF), Color(0xFFE2DDD1))
@@ -211,13 +211,13 @@ fun ActionButton(
         Row(
             Modifier
                 .drawWithCache {
-                    val sheet = if (style == DesignStyle.Papercut) handCut(size, density, label.length + 50, 1.2f) else null
+                    val sheet = if (style == DesignStyle.Papercut) app.sereno.weather.design.scene.Cutout(handCut(size, density, label.length + 50, 1.2f), if (primary) fill else a.panel, if (primary) 4f else 3f) else null
                     onDrawBehind {
                         val d = density
                         when (style) {
                             DesignStyle.Sky -> if (primary) drawRoundRect(fill, cornerRadius = CornerRadius(size.height / 2))
                             else drawRoundRect(a.ink, cornerRadius = CornerRadius(size.height / 2), alpha = 0.09f)
-                            DesignStyle.Papercut -> if (primary) cut(sheet!!, fill, 4f) else cut(sheet!!, a.panel, 3f)
+                            DesignStyle.Papercut -> cut(sheet!!)
                             DesignStyle.Poster, DesignStyle.Phosphor -> if (primary) drawRect(fill) else drawRect(a.ink, style = Stroke(2f * d))
                             DesignStyle.Dials -> {
                                 drawRoundRect(Color.Black, Offset(0f, 3f * d), size, CornerRadius(6f * d), alpha = 0.4f)

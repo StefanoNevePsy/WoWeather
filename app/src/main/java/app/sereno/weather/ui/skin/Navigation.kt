@@ -130,8 +130,8 @@ private fun PaperNav(items: List<NavItem>, selected: Int, onSelect: (Int) -> Uni
                             .fillMaxHeight()
                             .graphicsLayer { translationY = (1f - rise) * 9f * density }
                             .drawWithCache {
-                                val tab = handCut(Size(size.width, size.height + 60f * density), density, i + 11, 1.4f)
-                                onDrawBehind { cut(tab, tabs[i % tabs.size], 5f) }
+                                val tab = app.sereno.weather.design.scene.Cutout(handCut(Size(size.width, size.height + 60f * density), density, i + 11, 1.4f), tabs[i % tabs.size], 5f)
+                                onDrawBehind { cut(tab) }
                             }
                             .padding(top = 9.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -148,8 +148,8 @@ private fun PaperNav(items: List<NavItem>, selected: Int, onSelect: (Int) -> Uni
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .drawWithCache {
-                    val edge = handCut(Size(size.width + 40f, size.height + 40f), density, 5, 1.2f)
-                    onDrawBehind { cut(edge, a.panel, 5f) }
+                    val edge = app.sereno.weather.design.scene.Cutout(handCut(Size(size.width + 40f, size.height + 40f), density, 5, 1.2f), a.panel, 5f)
+                    onDrawBehind { cut(edge) }
                 }
                 .navigationBarsPadding()
                 .height(12.dp),

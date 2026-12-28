@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -74,10 +75,22 @@ fun HourlyChart(
     val ink = glyphInk()
     val tick = type.tick.copy(color = a.ink.copy(alpha = if (a.style == DesignStyle.Poster) 1f else 0.72f))
 
+    // Only the symbols move on their own. Everything else is kept as one picture
+    // and drawn again when it changes, not thirty times a second.
+    androidx.compose.foundation.layout.Box(modifier.fillMaxWidth().height(if (dry) 206.dp else 262.dp)) {
+    Canvas(Modifier.matchParentSize()) {
+        val left = if (axis) GUTTER.toPx() else 0f
+        val step = (size.width - left) / hours.size
+        val glyph = 23.dp.toPx()
+        val t = if (moving) time.value else 40f
+        slots.forEach { (i, parts) ->
+            translate(left + step * (i + 0.5f) - glyph / 2, 8.dp.toPx()) { drawGlyph(parts, glyph, t + i, reveal.value.coerceIn(0f, 1f), ink, moving) }
+        }
+    }
     Canvas(
-        modifier
-            .fillMaxWidth()
-            .height(if (dry) 206.dp else 262.dp)
+        Modifier
+            .matchParentSize()
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
             .semantics { contentDescription = description }
             .pointerInput(hours, axis) {
                 fun index(x: Float): Int {
@@ -101,7 +114,6 @@ fun HourlyChart(
             },
     ) {
         val p = reveal.value.coerceIn(0f, 1f)
-        val t = if (moving) time.value else 40f
         val left = if (axis) GUTTER.toPx() else 0f
         val step = (size.width - left) / hours.size
         fun x(i: Int) = left + step * (i + 0.5f)
@@ -159,11 +171,6 @@ fun HourlyChart(
             }
         }
 
-        val glyph = 23.dp.toPx()
-        slots.forEach { (i, parts) ->
-            translate(x(i) - glyph / 2, 8.dp.toPx()) { drawGlyph(parts, glyph, t + i, p, ink, moving) }
-        }
-
         hours.forEachIndexed { i, h ->
             if (i % every != 0) return@forEachIndexed
             text(formatter.hourShort(h.epochSeconds), tick, x(i), base + 9.dp.toPx())
@@ -187,8 +194,6 @@ fun HourlyChart(
             val f = hoursIn - i
             val at = points[i] + (points[(i + 1).coerceAtMost(points.lastIndex)] - points[i]) * f
             val colour = if (a.style == DesignStyle.Poster || a.style == DesignStyle.Papercut) a.accent else a.panelAccent
-            val beat = if (moving) fract(t * 0.6f) else 0f
-            if (moving) drawCircle(colour, (5f + 13f * beat) * density, at, alpha = (1f - beat) * 0.5f * p)
             drawCircle(a.panel, 6.5f * density, at, alpha = p)
             drawCircle(colour, 4.6f * density, at, alpha = p)
         }
@@ -201,6 +206,22 @@ fun HourlyChart(
                 drawCircle(Color.White, 6f * density, it, style = Stroke(1.2f * density), alpha = 0.7f)
             }
         }
+    }
+    if (moving && selected == null && temperatures.size == hours.size) Canvas(Modifier.matchParentSize()) {
+        val hoursIn = (nowEpoch - hours.first().epochSeconds) / 3600f
+        if (hoursIn < 0f || hoursIn > hours.size - 1f) return@Canvas
+        val left = if (axis) GUTTER.toPx() else 0f
+        val step = (size.width - left) / hours.size
+        val i = hoursIn.toInt()
+        val f = hoursIn - i
+        val value = temperatures[i] + (temperatures[(i + 1).coerceAtMost(temperatures.lastIndex)] - temperatures[i]) * f
+        val at = Offset(left + step * (hoursIn + 0.5f), Curves.project(value, range.start, range.endInclusive, 50.dp.toPx(), (if (dry) 170 else 158).dp.toPx()))
+        val beat = fract(time.value * 0.6f)
+        val colour = if (a.style == DesignStyle.Poster || a.style == DesignStyle.Papercut) a.accent else a.panelAccent
+        // A ring, so that the still dot beneath stays visible.
+        val r = (5f + 13f * beat) * density
+        drawCircle(colour, r, at, alpha = (1f - beat) * 0.6f * reveal.value.coerceIn(0f, 1f), style = Stroke((r - 4.6f * density).coerceIn(1f, 5f * density)))
+    }
     }
 }
 

@@ -163,9 +163,10 @@ private fun PaperHero(h: HeroContent) {
         Modifier.fillMaxWidth().heightIn(min = screenFraction(0.62f)).padding(bottom = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(screenFraction(0.145f)))
+        Spacer(Modifier.height(screenFraction(0.145f) - 12.dp))
         // Digits cut from card: the same shape three times, falling away.
-        Box {
+        // Kept as one picture: four sets of giant digits are costly to draw and seldom change.
+        Box(Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.padding(12.dp)) {
             val big = giant(148, 150, h.temperature)
             listOf(9f, 6f, 3f).forEach { drop ->
                 Box(Modifier.offset(x = (drop * 0.45f).dp, y = drop.dp).clearAndSetSemantics { }) {
@@ -174,7 +175,6 @@ private fun PaperHero(h: HeroContent) {
             }
             RollingNumber(h.temperature, big, color = if (a.dark) Color(0xFFFFF1CF) else if (LocalScene.current.mood in PaleMoods) Color(0xFF2B5C78) else Color(0xFFFFFDF7))
         }
-        Spacer(Modifier.height(4.dp))
         Box(
             Modifier
                 .graphicsLayer { rotationZ = -2f + sin(time.value * 0.9f) * 0.7f }
@@ -184,7 +184,8 @@ private fun PaperHero(h: HeroContent) {
                         moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width - n, size.height / 2); lineTo(size.width, size.height)
                         lineTo(0f, size.height); lineTo(n, size.height / 2); close()
                     }
-                    onDrawBehind { cut(ribbon, a.accent.let { if (a.dark) Color(0xFFD9822B) else it }, 5f) }
+                    val piece = app.sereno.weather.design.scene.Cutout(ribbon, if (a.dark) Color(0xFFD9822B) else a.accent, 5f)
+                    onDrawBehind { cut(piece) }
                 }
                 .padding(horizontal = 34.dp, vertical = 9.dp),
         ) { SText(h.condition, style = type.title.copy(fontSize = 23.sp), color = Color(0xFFFFFDF5), textAlign = TextAlign.Center) }

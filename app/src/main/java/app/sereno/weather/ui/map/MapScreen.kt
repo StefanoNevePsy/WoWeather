@@ -459,11 +459,11 @@ private fun DrawScope.drawOver(image: ImageBitmap, bounds: GeoBounds, camera: Ma
 private fun Modifier.plate(seed: Int): Modifier {
     val a = Sereno.atmosphere
     return drawWithCache {
-        val sheet = if (a.style == DesignStyle.Papercut) handCut(size, density, seed + 70, 1.6f) else null
+        val sheet = if (a.style == DesignStyle.Papercut) app.sereno.weather.design.scene.Cutout(handCut(size, density, seed + 70, 1.6f), a.panel, 6f) else null
         onDrawBehind {
             val d = density
             when (a.style) {
-                DesignStyle.Papercut -> cut(sheet!!, a.panel, 6f)
+                DesignStyle.Papercut -> cut(sheet!!)
                 DesignStyle.Poster -> { drawRect(a.skyMid); drawRect(a.ink, style = Stroke(3 * d)) }
                 DesignStyle.Phosphor -> { drawRect(a.skyMid); drawRect(a.ink, style = Stroke(1.5f * d)) }
                 else -> {

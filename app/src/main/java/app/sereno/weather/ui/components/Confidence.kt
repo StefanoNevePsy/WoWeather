@@ -14,11 +14,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
@@ -125,18 +127,28 @@ private fun Bunting(score: Float, colour: Color) {
     val a = Sereno.atmosphere
     val time = LocalAmbient.current
     val moving = Sereno.motion.ambientEnabled
-    Canvas(Modifier.fillMaxWidth().height(46.dp)) {
-        val n = 10
-        val w = size.width / n
-        fun sag(x: Float) = 6f * density + sin(x / size.width * Math.PI.toFloat()) * 9f * density
-        val string = Path().apply { moveTo(0f, sag(0f)); var x = 0f; while (x <= size.width) { lineTo(x, sag(x)); x += 8f } }
-        drawPath(string, a.ink, alpha = 0.6f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f * density))
-        for (i in 0 until n) {
-            val x0 = i * w + w * 0.12f
-            val x1 = (i + 1) * w - w * 0.12f
-            val flutter = if (moving) sin(time.value * 2.2f + i * 0.9f) * w * 0.1f else 0f
-            val flag = Path().apply { moveTo(x0, sag(x0)); lineTo(x1, sag(x1)); lineTo((x0 + x1) / 2 + flutter, sag((x0 + x1) / 2) + 25f * density); close() }
-            cut(flag, if (i < score * n) colour else app.sereno.weather.design.lerpColor(a.panel, a.ink, 0.14f), 2f)
-        }
-    }
+    androidx.compose.foundation.layout.Spacer(
+        Modifier.fillMaxWidth().height(46.dp).drawWithCache {
+            val n = 10
+            val w = size.width / n
+            fun sag(x: Float) = 6f * density + sin(x / size.width * Math.PI.toFloat()) * 9f * density
+            val string = Path().apply { moveTo(0f, sag(0f)); var x = 0f; while (x <= size.width) { lineTo(x, sag(x)); x += 8f } }
+            // Each flag is cut once and flutters by turning on its string.
+            val flags = List(n) { i ->
+                val x0 = i * w + w * 0.12f
+                val x1 = (i + 1) * w - w * 0.12f
+                app.sereno.weather.design.scene.Cutout(
+                    Path().apply { moveTo(x0, sag(x0)); lineTo(x1, sag(x1)); lineTo((x0 + x1) / 2, sag((x0 + x1) / 2) + 25f * density); close() },
+                    if (i < score * n) colour else app.sereno.weather.design.lerpColor(a.panel, a.ink, 0.14f), 2f,
+                )
+            }
+            onDrawBehind {
+                drawPath(string, a.ink, alpha = 0.6f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f * density))
+                flags.forEachIndexed { i, flag ->
+                    val x = (i + 0.5f) * w
+                    rotate(if (moving) sin(time.value * 2.2f + i * 0.9f) * 7f else 0f, Offset(x, sag(x))) { cut(flag) }
+                }
+            }
+        },
+    )
 }

@@ -227,9 +227,9 @@ private fun PaperTag(c: Condition) {
                 rotationZ = if (moving) sin(time.value * 1.1f + i * 1.7f) * 1.1f else 0f
             }
             .drawWithCache {
-                val tag = handCut(size, density, 30 + i, 1.6f)
+                val tag = app.sereno.weather.design.scene.Cutout(handCut(size, density, 30 + i, 1.6f), Color(colours[i % colours.size]), 3.5f)
                 onDrawBehind {
-                    cut(tag, Color(colours[i % colours.size]), 3.5f)
+                    cut(tag)
                     // The punched hole.
                     drawCircle(a.panel, 4.5f * density, Offset(size.width / 2, 11f * density))
                     drawCircle(Color.Black, 4.5f * density, Offset(size.width / 2, 11f * density), alpha = 0.18f, style = Stroke(1.2f * density))

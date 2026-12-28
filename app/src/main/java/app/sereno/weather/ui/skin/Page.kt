@@ -242,8 +242,8 @@ private fun PaperSheet(
             Modifier
                 .fillMaxWidth()
                 .drawWithCache {
-                    val sheet = handCut(size, density, seed)
-                    onDrawBehind { cut(sheet, a.panel, 6f) }
+                    val sheet = app.sereno.weather.design.scene.Cutout(handCut(size, density, seed), a.panel, 6f)
+                    onDrawBehind { cut(sheet) }
                 }
                 .padding(horizontal = 20.dp)
                 .padding(top = if (title != null) 36.dp else 20.dp, bottom = 22.dp),
@@ -256,9 +256,8 @@ private fun PaperSheet(
                     .padding(start = 14.dp)
                     .graphicsLayer { translationY = -17f * density; rotationZ = -1.8f + (seed % 5) * 0.7f }
                     .drawWithCache {
-                        val strip = handCut(size, density, seed + 3, 1.3f)
-                        val colour = TAPE[seed % TAPE.size]
-                        onDrawBehind { cut(strip, colour, 3f) }
+                        val strip = app.sereno.weather.design.scene.Cutout(handCut(size, density, seed + 3, 1.3f), TAPE[seed % TAPE.size], 3f)
+                        onDrawBehind { cut(strip) }
                     }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) { SText(title, Modifier.semantics { heading() }, style = Sereno.type.label, color = Color(0xFFFFFDF5), maxLines = 1) }
